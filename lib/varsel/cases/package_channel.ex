@@ -175,6 +175,10 @@ defmodule Varsel.Cases.PackageChannel do
     publish_all :destroy, [[:case_id]]
   end
 
+  changes do
+    change Varsel.Cases.Changes.QueuePredisclosureSync, on: [:create, :update]
+  end
+
   validations do
     validate ConsistentIdentity, on: [:create, :update]
   end

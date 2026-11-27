@@ -5,7 +5,8 @@
 defmodule VarselWeb.PredisclosureListsLive do
   @moduledoc """
   POC management of pre-disclosure lists: create, rename and delete lists,
-  and choose who subscribes to each. Cases go on lists from the case page.
+  choose who subscribes to each, and set a selector list's patterns and
+  limits. Cases go on manual lists from the case page.
   """
   use VarselWeb, :live_view
 
@@ -13,6 +14,7 @@ defmodule VarselWeb.PredisclosureListsLive do
   import VarselWeb.UserComponents, only: [user_badge: 1, user_picker: 1]
 
   alias Varsel.Accounts
+  alias Varsel.Cases.Case.Tlp.Label
   alias Varsel.Predisclosure
   alias Varsel.Predisclosure.ListSubscriber
   alias Varsel.Predisclosure.PredisclosureList
@@ -32,6 +34,7 @@ defmodule VarselWeb.PredisclosureListsLive do
       |> assign(list_id: id, picker: nil)
       |> keep_live(:list, &load_list/1, subscribe: "predisclosure_list:#{id}")
       |> assign_rename_form()
+      |> assign_configure_form()
 
     {:noreply, assign(socket, page_title: socket.assigns.list.name)}
   end
@@ -48,13 +51,29 @@ defmodule VarselWeb.PredisclosureListsLive do
 
   @impl Phoenix.LiveView
   def handle_event("validate_create", %{"form" => params}, socket) do
-    {:noreply, assign(socket, create_form: AshPhoenix.Form.validate(socket.assigns.create_form, params))}
+    form = AshPhoenix.Form.validate(socket.assigns.create_form, selector_params(params))
+    {:noreply, assign(socket, create_form: form, create_text: params)}
   end
 
   def handle_event("create", %{"form" => params}, socket) do
-    case AshPhoenix.Form.submit(socket.assigns.create_form, params: params) do
+    case AshPhoenix.Form.submit(socket.assigns.create_form, params: selector_params(params)) do
       {:ok, list} -> {:noreply, push_navigate(socket, to: ~p"/predisclosure-lists/#{list.id}")}
-      {:error, form} -> {:noreply, assign(socket, create_form: form)}
+      {:error, form} -> {:noreply, assign(socket, create_form: form, create_text: params)}
+    end
+  end
+
+  def handle_event("validate_configure", %{"form" => params}, socket) do
+    form = AshPhoenix.Form.validate(socket.assigns.configure_form, selector_params(params))
+    {:noreply, assign(socket, configure_form: form, configure_text: params)}
+  end
+
+  def handle_event("configure", %{"form" => params}, socket) do
+    case AshPhoenix.Form.submit(socket.assigns.configure_form, params: selector_params(params)) do
+      {:ok, _list} ->
+        {:noreply, socket |> put_flash(:info, "Selectors saved.") |> assign_configure_form()}
+
+      {:error, form} ->
+        {:noreply, assign(socket, configure_form: form, configure_text: params)}
     end
   end
 
@@ -142,7 +161,119 @@ defmodule VarselWeb.PredisclosureListsLive do
       |> AshPhoenix.Form.for_create(:create, as: "form", actor: socket.assigns.current_user)
       |> to_form()
 
-    assign(socket, create_form: form)
+    assign(socket, create_form: form, create_text: %{})
+  end
+
+  defp assign_configure_form(%{assigns: %{list: %{kind: :selector} = list}} = socket) do
+    form =
+      list
+      |> AshPhoenix.Form.for_update(:configure, as: "form", actor: socket.assigns.current_user)
+      |> to_form()
+
+    assign(socket, configure_form: form, configure_text: selector_text(list))
+  end
+
+  defp assign_configure_form(socket), do: assign(socket, configure_form: nil, configure_text: %{})
+
+  # The patterns arrive one per line and the lead in days. Neither is an
+  # attribute, so they become the list and the duration the action takes.
+  defp selector_params(params) do
+    {purls, params} = Map.pop(params, "purl_patterns_text")
+    {repo_urls, params} = Map.pop(params, "repo_url_patterns_text")
+    {lead_days, params} = Map.pop(params, "max_lead_days")
+
+    params
+    |> put_lines("purl_patterns", purls)
+    |> put_lines("repo_url_patterns", repo_urls)
+    |> put_lead(lead_days)
+  end
+
+  defp put_lines(params, _key, nil), do: params
+
+  defp put_lines(params, key, text) do
+    Map.put(
+      params,
+      key,
+      text |> String.split(~r/\R/) |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
+    )
+  end
+
+  defp put_lead(params, nil), do: params
+
+  defp put_lead(params, days) do
+    case Integer.parse(String.trim(days)) do
+      {days, ""} when days > 0 -> Map.put(params, "max_lead", "P#{days}D")
+      _blank -> Map.put(params, "max_lead", nil)
+    end
+  end
+
+  defp selector_text(list) do
+    %{
+      "purl_patterns_text" => Enum.join(list.purl_patterns, "\n"),
+      "repo_url_patterns_text" => Enum.join(list.repo_url_patterns, "\n"),
+      "max_lead_days" => lead_days(list.max_lead)
+    }
+  end
+
+  defp lead_days(nil), do: ""
+  defp lead_days(%Duration{} = lead), do: to_string(lead.week * 7 + lead.day)
+
+  defp tlp_options, do: Enum.map(Label.values(), &{Label.label(&1), &1})
+
+  defp selector?(form), do: to_string(form[:kind].value) == "selector"
+
+  attr :form, Phoenix.HTML.Form, required: true
+  attr :text, :map, required: true
+
+  defp selector_fields(assigns) do
+    ~H"""
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="block text-sm">
+        <span class="font-medium">Package URL patterns</span>
+        <span class="block text-xs text-base-content/60">One per line, e.g. pkg:hex/phoenix*</span>
+        <textarea
+          name={@form[:purl_patterns_text].name}
+          rows="3"
+          class="textarea textarea-bordered mt-1 w-full font-mono text-xs"
+        >{@text["purl_patterns_text"]}</textarea>
+        <span
+          :for={message <- Enum.map(@form[:purl_patterns].errors, &translate_error/1)}
+          class="block text-sm text-error"
+        >
+          {message}
+        </span>
+      </label>
+      <label class="block text-sm">
+        <span class="font-medium">Repository URL patterns</span>
+        <span class="block text-xs text-base-content/60">
+          One per line, e.g. https://github.com/erlef/*
+        </span>
+        <textarea
+          name={@form[:repo_url_patterns_text].name}
+          rows="3"
+          class="textarea textarea-bordered mt-1 w-full font-mono text-xs"
+        >{@text["repo_url_patterns_text"]}</textarea>
+        <span
+          :for={message <- Enum.map(@form[:repo_url_patterns].errors, &translate_error/1)}
+          class="block text-sm text-error"
+        >
+          {message}
+        </span>
+      </label>
+      <.input field={@form[:max_tlp]} type="select" options={tlp_options()}>
+        <:label>Most restricted TLP a case may carry</:label>
+      </.input>
+      <.input
+        name={@form[:max_lead_days].name}
+        id={@form[:max_lead_days].id}
+        type="number"
+        min="1"
+        value={@text["max_lead_days"]}
+      >
+        <:label>Days before planned disclosure (empty for no limit)</:label>
+      </.input>
+    </div>
+    """
   end
 
   defp assign_rename_form(socket) do
@@ -222,6 +353,24 @@ defmodule VarselWeb.PredisclosureListsLive do
               class="input input-bordered input-sm w-72"
             />
             <button type="submit" class="btn btn-sm btn-eef-quiet">Rename</button>
+          </.form>
+        </.panel>
+
+        <.panel :if={@configure_form}>
+          <:title>Selectors</:title>
+          <p class="mb-3 text-sm text-base-content/70">
+            A case joins once one of its affected packages matches a pattern, its TLP is no more
+            restricted than the limit and its planned disclosure is close enough. It stays on the
+            list after that.
+          </p>
+          <.form
+            for={@configure_form}
+            id="configure-list-form"
+            phx-change="validate_configure"
+            phx-submit="configure"
+          >
+            <.selector_fields form={@configure_form} text={@configure_text} />
+            <button type="submit" class="btn btn-sm btn-eef-quiet mt-2">Save selectors</button>
           </.form>
         </.panel>
 
@@ -314,16 +463,25 @@ defmodule VarselWeb.PredisclosureListsLive do
             id="create-list-form"
             phx-change="validate_create"
             phx-submit="create"
-            class="mt-3 flex flex-wrap items-start gap-2 [&_.fieldset]:mb-0"
+            class="mt-3 space-y-3"
           >
-            <.input
-              field={@create_form[:name]}
-              type="text"
-              required
-              placeholder="List name, e.g. Linux distributions"
-              class="input input-bordered input-sm w-72"
-            />
-            <button type="submit" class="btn btn-sm btn-eef">Create list</button>
+            <div class="flex flex-wrap items-start gap-2 [&_.fieldset]:mb-0">
+              <.input
+                field={@create_form[:name]}
+                type="text"
+                required
+                placeholder="List name, e.g. Linux distributions"
+                class="input input-bordered input-sm w-72"
+              />
+              <.input
+                field={@create_form[:kind]}
+                type="select"
+                options={[{"Manual", :manual}, {"Selector", :selector}]}
+                class="select select-bordered select-sm w-36"
+              />
+              <button type="submit" class="btn btn-sm btn-eef">Create list</button>
+            </div>
+            <.selector_fields :if={selector?(@create_form)} form={@create_form} text={@create_text} />
           </.form>
         </div>
 
@@ -334,6 +492,7 @@ defmodule VarselWeb.PredisclosureListsLive do
               <thead>
                 <tr>
                   <th>Name</th>
+                  <th>Kind</th>
                   <th class="text-right">Subscribers</th>
                   <th class="text-right">Cases</th>
                 </tr>
@@ -347,6 +506,9 @@ defmodule VarselWeb.PredisclosureListsLive do
                     >
                       {list.name}
                     </.link>
+                  </td>
+                  <td>
+                    <span class="badge badge-outline badge-sm">{list.kind}</span>
                   </td>
                   <td class="text-right tabular-nums">{list.subscriber_count}</td>
                   <td class="text-right tabular-nums">{list.case_count}</td>

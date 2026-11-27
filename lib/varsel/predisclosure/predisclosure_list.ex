@@ -7,8 +7,10 @@ defmodule Varsel.Predisclosure.PredisclosureList do
   A named group of users who see the cases a POC shares with it.
 
   A subscriber of a list that holds a case may read the case, comment on it
-  and propose changes, as an assigned user without a role may. A POC adds
-  cases and subscribers by hand.
+  and propose changes, as an assigned user without a role may. A POC adds the
+  subscribers. A manual list gets its cases from a POC, a selector list from
+  `Varsel.Predisclosure.Selector`. A case stays on a selector list once it
+  joined.
   """
 
   use Ash.Resource,
@@ -21,11 +23,17 @@ defmodule Varsel.Predisclosure.PredisclosureList do
 
   alias Varsel.Accounts.User
   alias Varsel.Cases.Case
+  alias Varsel.Cases.Case.Tlp.Label
   alias Varsel.Predisclosure.ListMember
   alias Varsel.Predisclosure.ListSubscriber
+  alias Varsel.Predisclosure.PredisclosureList.Changes.ScheduleCaseSync
+  alias Varsel.Predisclosure.PredisclosureList.Kind
+  alias Varsel.Predisclosure.PredisclosureList.Validations.HasPattern
 
   graphql do
     type :predisclosure_list
+    attribute_types max_lead: :duration
+    attribute_input_types max_lead: :duration
   end
 
   postgres do
@@ -52,15 +60,46 @@ defmodule Varsel.Predisclosure.PredisclosureList do
     end
 
     create :create do
-      description "Creates a pre-disclosure list."
+      description "Creates a pre-disclosure list. Its kind cannot change later."
       primary? true
-      accept [:name]
+      accept [:name, :kind, :purl_patterns, :repo_url_patterns, :max_tlp, :max_lead]
+
+      validate attribute_equals(:purl_patterns, []) do
+        where attribute_equals(:kind, :manual)
+        message "is only for selector lists"
+      end
+
+      validate attribute_equals(:repo_url_patterns, []) do
+        where attribute_equals(:kind, :manual)
+        message "is only for selector lists"
+      end
+
+      validate HasPattern do
+        where attribute_equals(:kind, :selector)
+      end
+
+      change ScheduleCaseSync
     end
 
     update :rename do
       description "Renames a pre-disclosure list."
       primary? true
       accept [:name]
+    end
+
+    update :configure do
+      description "Changes the patterns and limits of a selector list."
+      accept [:purl_patterns, :repo_url_patterns, :max_tlp, :max_lead]
+      require_atomic? false
+
+      validate attribute_equals(:kind, :selector),
+        message: "only a selector list has patterns and limits"
+
+      validate HasPattern do
+        where attribute_equals(:kind, :selector)
+      end
+
+      change ScheduleCaseSync
     end
 
     destroy :destroy do
@@ -70,6 +109,12 @@ defmodule Varsel.Predisclosure.PredisclosureList do
   end
 
   policies do
+    # The selector sync reads the lists with no actor.
+    bypass action_type(:read) do
+      access_type :strict
+      authorize_if AshOban.Checks.AshObanInteraction
+    end
+
     # Lists are a POC's tool. Everyone else only gets the access they grant.
     policy action_type([:read, :create, :update, :destroy]) do
       access_type :strict
@@ -94,6 +139,50 @@ defmodule Varsel.Predisclosure.PredisclosureList do
       description "The name of the list, e.g. the group it stands for."
       allow_nil? false
       constraints max_length: 200
+      public? true
+    end
+
+    attribute :kind, Kind do
+      description "How the list gets its cases."
+      allow_nil? false
+      default :manual
+      public? true
+    end
+
+    attribute :purl_patterns, {:array, :string} do
+      description "Selector lists: package URL globs, e.g. pkg:hex/phoenix*. `*` matches any run of characters."
+      allow_nil? false
+      default []
+
+      constraints items: [min_length: 1, max_length: 500, match: ~r/\Apkg:/],
+                  nil_items?: false,
+                  max_length: 100
+
+      public? true
+    end
+
+    attribute :repo_url_patterns, {:array, :string} do
+      description "Selector lists: repository URL globs, e.g. https://github.com/erlef/*."
+      allow_nil? false
+      default []
+
+      constraints items: [min_length: 1, max_length: 500, match: ~r/\Ahttps:\/\//],
+                  nil_items?: false,
+                  max_length: 100
+
+      public? true
+    end
+
+    attribute :max_tlp, Label do
+      description "Selector lists: the most restricted TLP label a case may carry and still join."
+      allow_nil? false
+      default :green
+      public? true
+    end
+
+    attribute :max_lead, :duration do
+      description "Selector lists: how long before its planned disclosure a case may join. No limit when nil."
+      constraints units: :day_time, signs: [:positive]
       public? true
     end
 

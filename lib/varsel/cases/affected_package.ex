@@ -39,6 +39,7 @@ defmodule Varsel.Cases.AffectedPackage do
   alias Varsel.Cases.AffectedPackage.Preset
   alias Varsel.Cases.AffectedPackage.ProgramFile
   alias Varsel.Cases.Changes.ApplyProposedField
+  alias Varsel.Cases.Changes.QueuePredisclosureSync
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.RowOrder
   alias Varsel.Cases.Signals
@@ -397,6 +398,12 @@ defmodule Varsel.Cases.AffectedPackage do
     change run_oban_trigger(:derive, schedule_in: @derive_debounce_seconds),
       on: [:create, :update],
       where: [negate(action_is(:derive))]
+
+    change QueuePredisclosureSync, on: [:create]
+
+    change QueuePredisclosureSync,
+      on: [:update],
+      where: [action_is([:edit, :apply_proposal])]
   end
 
   attributes do
