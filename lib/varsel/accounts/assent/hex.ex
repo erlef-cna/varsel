@@ -35,7 +35,7 @@ defmodule Varsel.Accounts.Assent.Hex do
       token_url: "/api/oauth/token",
       user_url: "/api/users/me",
       authorization_params: [scope: "api:read"],
-      auth_method: :client_secret_post,
+      client_authentication_method: :client_secret_post,
       # Hex.pm requires PKCE for the authorization_code grant; a token request
       # without a code_verifier is rejected outright.
       code_verifier: true

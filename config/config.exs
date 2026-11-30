@@ -32,9 +32,7 @@ config :ash,
 # The OAuth sign-in and the GitHub token refresh
 # (`Varsel.Accounts.UserIdentity.Changes.RefreshAccessToken`) both reach the
 # provider through this Assent adapter.
-config :ash_authentication,
-       :http_adapter,
-       {Assent.HTTPAdapter.Finch, supervisor: AshAuthentication.Finch}
+config :ash_authentication, :http_adapter, Assent.HTTPAdapter.Req
 
 config :ash_graphql, authorize_update_destroy_with_error?: true, json_type: :json
 
