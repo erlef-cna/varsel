@@ -86,6 +86,62 @@ defmodule VarselWeb.PredisclosureListsLiveTest do
       refute has_element?(lv, "#subscriber-#{row.id}")
     end
 
+    test "a POC creates a selector list with patterns and limits, and changes them", %{
+      conn: conn,
+      poc: poc
+    } do
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/predisclosure-lists")
+
+      lv |> form("#create-list-form", %{"form" => %{"kind" => "selector"}}) |> render_change()
+      assert has_element?(lv, "#create-list-form textarea[name='form[purl_patterns_text]']")
+
+      {:error, {:live_redirect, %{to: to}}} =
+        lv
+        |> form("#create-list-form", %{
+          "form" => %{
+            "name" => "Acme users",
+            "kind" => "selector",
+            "purl_patterns_text" => "pkg:hex/acme*\n\n  pkg:hex/other  ",
+            "repo_url_patterns_text" => "",
+            "max_tlp" => "amber",
+            "max_lead_days" => "14"
+          }
+        })
+        |> render_submit()
+
+      [list] = Predisclosure.list_predisclosure_lists!(actor: poc)
+      assert to == "/predisclosure-lists/#{list.id}"
+      assert list.kind == :selector
+      assert list.purl_patterns == ["pkg:hex/acme*", "pkg:hex/other"]
+      assert list.max_tlp == :amber
+      assert %Duration{week: 2} = list.max_lead
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(to)
+
+      lv
+      |> form("#configure-list-form", %{
+        "form" => %{
+          "purl_patterns_text" => "pkg:hex/acme*",
+          "repo_url_patterns_text" => "https://github.com/acme/*",
+          "max_tlp" => "green",
+          "max_lead_days" => ""
+        }
+      })
+      |> render_submit()
+
+      list = Predisclosure.get_predisclosure_list!(list.id, actor: poc)
+      assert list.repo_url_patterns == ["https://github.com/acme/*"]
+      assert list.max_lead == nil
+      assert render(lv) =~ "Selectors saved."
+    end
+
+    test "a manual list has no selector settings", %{conn: conn, poc: poc} do
+      list = Predisclosure.create_predisclosure_list!("Hand-picked", actor: poc)
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/predisclosure-lists/#{list.id}")
+
+      refute has_element?(lv, "#configure-list-form")
+    end
+
     test "a POC deletes a list", %{conn: conn, poc: poc} do
       list = Predisclosure.create_predisclosure_list!("Short-lived", actor: poc)
       {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/predisclosure-lists/#{list.id}")
@@ -139,6 +195,36 @@ defmodule VarselWeb.PredisclosureListsLiveTest do
 
       assert render(lv) =~ "none"
       refute has_element?(lv, "#case-list-#{first.id}")
+    end
+
+    test "a selector list shows as matched and is not offered in the editor", %{
+      conn: conn,
+      poc: poc
+    } do
+      manual = Predisclosure.create_predisclosure_list!("Hand-picked", actor: poc)
+
+      selector =
+        Predisclosure.create_predisclosure_list!(
+          "Matched",
+          %{kind: :selector, purl_patterns: ["pkg:hex/acme*"]},
+          actor: poc
+        )
+
+      case_record = Fixtures.open_case(poc)
+
+      Ash.Seed.seed!(Varsel.Predisclosure.ListMember, %{
+        case_id: case_record.id,
+        list_id: selector.id
+      })
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+
+      assert has_element?(lv, "#case-list-#{selector.id}[title]", "Matched")
+      assert has_element?(lv, "#case-list-#{selector.id}", "selector")
+      refute has_element?(lv, "#case-list-#{manual.id}")
+      lv |> element("#edit-lists") |> render_click()
+      assert has_element?(lv, "#case-lists-form input[value='#{manual.id}']")
+      refute has_element?(lv, "#case-lists-form input[value='#{selector.id}']")
     end
 
     test "a subscriber sees the case but not the lists it is on", %{

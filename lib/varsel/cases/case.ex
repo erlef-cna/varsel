@@ -100,6 +100,7 @@ defmodule Varsel.Cases.Case do
   alias Varsel.Cases.Validations.CveIdAssignable
   alias Varsel.Cases.VulnerabilityReport
   alias Varsel.Predisclosure.ListMember
+  alias Varsel.Predisclosure.PredisclosureList
   alias Varsel.Types.TSVector
 
   @content_fields [
@@ -251,6 +252,26 @@ defmodule Varsel.Cases.Case do
 
         # Ash.Actions.Read.Relationships carries only context[:shared] into a
         # related query, and the render reads the case's children.
+        shared_context [:ash_oban?]
+      end
+
+      trigger :sync_predisclosure_lists do
+        action :sync_predisclosure_lists
+
+        where expr(
+                state in [:submitted, :triage, :draft, :review, :approved] and
+                  is_nil(published_at)
+              )
+
+        worker_module_name Varsel.Cases.Case.SyncPredisclosureListsWorker
+        scheduler_module_name Varsel.Cases.Case.SyncPredisclosureListsScheduler
+        queue :predisclosure
+        max_attempts 3
+        scheduler_cron "0 * * * *"
+        worker_opts unique: [period: :infinity, states: :incomplete, keys: [:primary_key]]
+
+        # Ash.Actions.Read.Relationships carries only context[:shared] into a
+        # related query, and the sync reads the case's packages and lists.
         shared_context [:ash_oban?]
       end
 
@@ -524,20 +545,29 @@ defmodule Varsel.Cases.Case do
 
     update :set_predisclosure_lists do
       description """
-      POC chooses the pre-disclosure lists the case is on. The subscribers of
-      those lists may read the case, comment on it and propose changes. A list
-      left out loses its access to the case.
+      POC chooses the manual pre-disclosure lists the case is on. The
+      subscribers of those lists may read the case, comment on it and propose
+      changes. A manual list left out loses its access to the case. Selector
+      lists take their cases on their own and stay as they are.
       """
 
       accept []
       require_atomic? false
 
       argument :list_ids, {:array, :uuid} do
-        description "Every list the case is to be on. An empty list takes the case off all of them."
+        description "Every manual list the case is to be on. An empty list takes the case off all of them."
         allow_nil? false
       end
 
-      change manage_relationship(:list_ids, :predisclosure_lists, type: :append_and_remove)
+      validate Varsel.Cases.Case.Validations.ManualListsOnly
+      change manage_relationship(:list_ids, :manual_predisclosure_lists, type: :append_and_remove)
+    end
+
+    update :sync_predisclosure_lists do
+      description "Oban worker action: puts the case on every selector list that takes it now."
+      accept []
+      require_atomic? false
+      change Varsel.Cases.Case.Changes.SyncPredisclosureLists
     end
 
     update :remind_disclosure_overdue do
@@ -1159,9 +1189,14 @@ defmodule Varsel.Cases.Case do
       authorize_if expr(state != :merged)
     end
 
-    # :mark_published, :check_drift and :remind_disclosure_overdue run only
-    # through the AshOban bypass above.
-    policy action([:mark_published, :check_drift, :remind_disclosure_overdue]) do
+    # :mark_published, :check_drift, :remind_disclosure_overdue and
+    # :sync_predisclosure_lists run only through the AshOban bypass above.
+    policy action([
+             :mark_published,
+             :check_drift,
+             :remind_disclosure_overdue,
+             :sync_predisclosure_lists
+           ]) do
       forbid_if always()
     end
 
@@ -1194,8 +1229,8 @@ defmodule Varsel.Cases.Case do
     # version bump would trip the outer changeset's own lock. :grant_access and
     # :report_to_github are exempt for the same reason: each writes a child row
     # and nothing on the case, so locking them would make two people adding two
-    # different collaborators collide. :set_predisclosure_lists writes only the
-    # lists' join rows, the same way. :remind_disclosure_overdue is exempt
+    # different collaborators collide. :set_predisclosure_lists and
+    # :sync_predisclosure_lists write only the lists' join rows, the same way. :remind_disclosure_overdue is exempt
     # because it runs on a schedule and writes only its own bookkeeping, so
     # locking it would fail an edit that happens to land in the same moment.
     change optimistic_lock(:version),
@@ -1207,10 +1242,17 @@ defmodule Varsel.Cases.Case do
             :grant_access,
             :report_to_github,
             :set_predisclosure_lists,
+            :sync_predisclosure_lists,
             :remind_disclosure_overdue
           ])
         )
       ]
+
+    # The TLP label and the planned disclosure date decide whether a selector
+    # list takes the case.
+    change run_oban_trigger(:sync_predisclosure_lists),
+      on: [:update],
+      where: [action_is([:edit, :apply_proposal])]
 
     change set_attribute(:accepted_at, &DateTime.utc_now/0),
       on: [:create],
@@ -1409,7 +1451,15 @@ defmodule Varsel.Cases.Case do
       public? true
     end
 
-    many_to_many :predisclosure_lists, Varsel.Predisclosure.PredisclosureList do
+    many_to_many :manual_predisclosure_lists, PredisclosureList do
+      description "The manual pre-disclosure lists the case is on."
+      through ListMember
+      source_attribute_on_join_resource :case_id
+      destination_attribute_on_join_resource :list_id
+      filter expr(kind == :manual)
+    end
+
+    many_to_many :predisclosure_lists, PredisclosureList do
       description "The pre-disclosure lists the case is on. Their subscribers may read, comment and propose."
       through ListMember
       source_attribute_on_join_resource :case_id

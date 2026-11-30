@@ -253,6 +253,33 @@ defmodule VarselWeb.GraphqlTest do
              ]
     end
 
+    test "a selector list takes and returns its maximum lead as an ISO 8601 duration", %{
+      conn: conn
+    } do
+      poc = register_user("poc", :poc)
+
+      body =
+        conn
+        |> with_api_key(poc)
+        |> gql(
+          "mutation($input: CreatePredisclosureListInput!) { createPredisclosureList(input: $input) { result { kind maxLead purlPatterns } errors { message } } }",
+          %{
+            "input" => %{
+              "name" => "Acme",
+              "kind" => "SELECTOR",
+              "purlPatterns" => ["pkg:hex/acme*"],
+              "maxLead" => "P14D"
+            }
+          }
+        )
+
+      assert body["data"]["createPredisclosureList"]["result"] == %{
+               "kind" => "SELECTOR",
+               "maxLead" => "P2W",
+               "purlPatterns" => ["pkg:hex/acme*"]
+             }
+    end
+
     test "a supporter cannot create a pre-disclosure list", %{conn: base} do
       supporter = register_user("supporter", :supporter)
 

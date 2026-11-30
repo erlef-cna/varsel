@@ -29,6 +29,7 @@ defmodule Varsel.Predisclosure do
     mutations do
       create PredisclosureList, :create_predisclosure_list, :create
       update PredisclosureList, :rename_predisclosure_list, :rename
+      update PredisclosureList, :configure_predisclosure_list, :configure
       destroy PredisclosureList, :destroy_predisclosure_list, :destroy
       create ListSubscriber, :subscribe_to_predisclosure_list, :subscribe
       destroy ListSubscriber, :unsubscribe_from_predisclosure_list, :unsubscribe
@@ -45,6 +46,7 @@ defmodule Varsel.Predisclosure do
       define :get_predisclosure_list, action: :read, get_by: [:id]
       define :create_predisclosure_list, action: :create, args: [:name]
       define :rename_predisclosure_list, action: :rename, args: [:name]
+      define :configure_predisclosure_list, action: :configure
       define :destroy_predisclosure_list, action: :destroy
     end
 

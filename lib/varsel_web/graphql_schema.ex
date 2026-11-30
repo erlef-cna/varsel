@@ -18,6 +18,21 @@ defmodule VarselWeb.GraphqlSchema do
 
   import_types Absinthe.Plug.Types
 
+  scalar :duration, description: "An ISO 8601 duration, e.g. P30D or PT12H." do
+    serialize &Duration.to_iso8601/1
+    parse &parse_duration/1
+  end
+
+  defp parse_duration(%Absinthe.Blueprint.Input.String{value: value}) do
+    case Duration.from_iso8601(value) do
+      {:ok, duration} -> {:ok, duration}
+      {:error, _reason} -> :error
+    end
+  end
+
+  defp parse_duration(%Absinthe.Blueprint.Input.Null{}), do: {:ok, nil}
+  defp parse_duration(_input), do: :error
+
   query do
     # Custom Absinthe queries can be placed here
   end

@@ -181,7 +181,8 @@ config :varsel, Oban,
     github_comments: 1,
     derivation: 2,
     record_drift: 1,
-    case_reminders: 1
+    case_reminders: 1,
+    predisclosure: 1
   ],
   repo: Varsel.Repo,
   plugins: [
@@ -200,6 +201,7 @@ config :varsel, Oban,
 # For production it's recommended to configure a different adapter
 # at the `config/runtime.exs`.
 config :varsel, Varsel.Mailer, adapter: Swoosh.Adapters.Local
+config :varsel, Varsel.Repo, types: Varsel.PostgrexTypes
 
 # Configure the endpoint
 config :varsel, VarselWeb.Endpoint,

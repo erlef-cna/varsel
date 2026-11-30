@@ -36,6 +36,17 @@ defmodule Varsel.Cases.Case.Tlp.Label do
   def label(:amber_strict), do: "TLP:AMBER+STRICT"
   def label(:red), do: "TLP:RED"
 
+  @doc """
+  How restricted the label is: `:clear` is 0 and `:red` is 4. A label shares
+  at least as widely as every label with a higher rank.
+  """
+  @spec rank(t()) :: 0..4
+  def rank(:clear), do: 0
+  def rank(:green), do: 1
+  def rank(:amber), do: 2
+  def rank(:amber_strict), do: 3
+  def rank(:red), do: 4
+
   @doc "When a source uses the label, with the notes the TLP 2.0 user guide adds."
   @spec guidance(t()) :: String.t()
   def guidance(:red),

@@ -680,10 +680,10 @@ defmodule VarselWeb.CaseDetailLive do
     end
   end
 
-  # Every list a POC may put the case on; nil for anyone who may not.
+  # Every manual list a POC may put the case on; nil for anyone who may not.
   defp list_options(case_record, actor) do
     if Ash.can?({case_record, :set_predisclosure_lists}, actor) do
-      [actor: actor]
+      [actor: actor, query: [filter: [kind: :manual]]]
       |> Predisclosure.list_predisclosure_lists!()
       |> Enum.map(&{&1.name, &1.id})
     end
@@ -1641,9 +1641,11 @@ defmodule VarselWeb.CaseDetailLive do
           <span
             :for={list <- @case_lists}
             id={"case-list-#{list.id}"}
-            class="badge badge-outline badge-sm"
+            class="badge badge-outline badge-sm gap-1"
+            title={if list.kind == :selector, do: "Joined through the list's selectors"}
           >
             {list.name}
+            <span :if={list.kind == :selector} class="text-base-content/60">· selector</span>
           </span>
           <span :if={@case_lists == []} class="text-base-content/60">none</span>
           <button
@@ -1665,7 +1667,7 @@ defmodule VarselWeb.CaseDetailLive do
           <%!-- Sentinel so unchecking every box still submits the field. --%>
           <input type="hidden" name="list_ids[]" value="" />
           <p :if={@list_options == []} class="text-base-content/60">
-            No lists exist yet. A POC creates them on the Lists page.
+            No manual lists exist yet. A POC creates them on the Lists page.
           </p>
           <label :for={{name, id} <- @list_options} class="flex cursor-pointer items-center gap-2">
             <input

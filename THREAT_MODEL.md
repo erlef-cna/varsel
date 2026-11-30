@@ -114,7 +114,12 @@ Below POC the role says *what kind* of act someone may perform and the
 assignment says *which case* — only a POC creates an assignment. A
 pre-disclosure list also says which case, for reading, commenting and
 proposing only. Only a POC creates a list, subscribes users to it, puts a case
-on it, and sees any of these. A subscriber sees the cases, not the list.
+on it, and sees any of these. A subscriber sees the cases, not the list. A
+*selector* list takes every open case whose affected packages match its
+patterns, within its TLP and lead-time limits, on its own and for good. So
+whoever writes a case's affected packages — a POC, an assigned supporter, or
+anyone whose proposal they accept — also decides which selector lists see it.
+Only a POC writes the patterns and limits.
 
 Roles live in `Varsel.Accounts.User.Role` (`:poc | :supporter`, plus `nil`)
 — see `user/role.ex`.
@@ -888,8 +893,9 @@ none of the authorization properties, by construction rather than by defect.
    *Editing* it requires POC or a supporter who is assigned — a user with no
    role, and anyone who sees the case only through a list, may propose,
    comment and react but never write directly, and never resolve a proposal.
-   Nobody below POC can create an assignment, a list or a subscription, or
-   put a case on a list, so no one grants themselves any of these rights.
+   Nobody below POC can create an assignment, a list or a subscription, put
+   a case on a list, or write a selector list's patterns, so no one grants
+   themselves any of these rights.
    - *Violation symptom:* a supporter reads or edits a case they are neither
      assigned to nor subscribed to through a list; a role-less user or a list
      subscriber edits a case, accepts a proposal, or gains access to a case

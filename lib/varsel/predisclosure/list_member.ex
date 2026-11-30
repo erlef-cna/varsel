@@ -80,10 +80,11 @@ defmodule Varsel.Predisclosure.ListMember do
       authorize_if actor_attribute_equals(:role, :poc)
     end
 
-    # Reached only through `Varsel.Cases.Case`'s `:set_predisclosure_lists`,
-    # whose policy decides.
+    # Reached only through `Varsel.Cases.Case`'s `:set_predisclosure_lists`
+    # and `:sync_predisclosure_lists`, whose policies decide.
     policy action_type([:create, :destroy]) do
       authorize_if accessing_from(Case, :predisclosure_lists_join_assoc)
+      authorize_if accessing_from(Case, :manual_predisclosure_lists_join_assoc)
     end
   end
 
