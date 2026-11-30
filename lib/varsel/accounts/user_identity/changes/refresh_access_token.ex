@@ -21,7 +21,7 @@ defmodule Varsel.Accounts.UserIdentity.Changes.RefreshAccessToken do
 
   alias Ash.Changeset
   alias AshAuthentication.Errors.MissingSecret
-  alias Assent.ServerUnreachableError
+  alias Assent.HTTPAdapter.ServerUnreachableError
   alias Assent.Strategy.OAuth2
   alias Varsel.Accounts.User
   alias Varsel.Accounts.UserIdentity.Errors.GitHubUnreachable
@@ -119,7 +119,7 @@ defmodule Varsel.Accounts.UserIdentity.Changes.RefreshAccessToken do
        [
          base_url: strategy.base_url,
          token_url: strategy.token_url,
-         auth_method: strategy.auth_method,
+         client_authentication_method: strategy.auth_method,
          client_id: client_id,
          client_secret: client_secret,
          http_adapter: Application.fetch_env!(:ash_authentication, :http_adapter)

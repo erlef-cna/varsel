@@ -10,7 +10,6 @@ defmodule Varsel.Predisclosure.PredisclosureListTest do
   alias Varsel.Fixtures
   alias Varsel.Notifications.Notification
   alias Varsel.Predisclosure
-  alias Varsel.Predisclosure.PredisclosureList
 
   require Ash.Query
 
