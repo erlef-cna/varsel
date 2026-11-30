@@ -23,7 +23,7 @@ defmodule VarselWeb.SitePagesTest do
     {"/cve-criteria", "CVE Assignment Criteria"},
     {"/security-policy", "Security Policy"},
     {"/data-licensing", "Data Licensing"},
-    {"/api-access", "API Access"},
+    {"/data-sources", "Data Sources"},
     {"/coordinator-process", "Coordinator Process"},
     {"/maintainer-process", "Maintainer Process"},
     {"/guide", "Varsel Guide"},
@@ -32,6 +32,7 @@ defmodule VarselWeb.SitePagesTest do
     {"/guide/affected-versions", "Affected Versions"},
     {"/guide/record-conventions", "Record Conventions"},
     {"/guide/ai-tooling", "AI Tooling"},
+    {"/guide/api-access", "API Access"},
     {"/guide/github-advisories", "GitHub Advisories"},
     {"/privacy-policy", "Privacy Policy"},
     {"/terms-and-conditions", "Terms &amp; Conditions"}
@@ -82,7 +83,7 @@ defmodule VarselWeb.SitePagesTest do
   end
 
   test "API samples reference the deployment's own URL", %{conn: conn} do
-    body = html_response(get(conn, "/api-access"), 200)
+    body = html_response(get(conn, "/guide/api-access"), 200)
 
     assert body =~ "#{VarselWeb.Endpoint.url()}/mcp"
     refute body =~ "%BASE_URL%"
@@ -131,6 +132,12 @@ defmodule VarselWeb.SitePagesTest do
   end
 
   describe "canonical URL contract" do
+    test "the old API Access URLs 301-redirect into the guide", %{conn: conn} do
+      for path <- ["/api-access", "/api-access.html"] do
+        assert redirected_to(get(conn, path), 301) == "/guide/api-access"
+      end
+    end
+
     test "GET /scope.html 301-redirects to the clean /scope", %{conn: conn} do
       conn = get(conn, "/scope.html")
       assert redirected_to(conn, 301) == "/scope"

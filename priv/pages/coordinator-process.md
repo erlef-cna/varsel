@@ -106,7 +106,7 @@ this schema, and this site validates them against it before publication (see
 ## 6. The Coordination Process
 
 We do not expect you to write the record by hand. Connect your local AI
-agent to this site over MCP ([API Access](/api-access)), and use the Varsel
+agent to this site over MCP ([API Access](/guide/api-access)), and use the Varsel
 skills ([AI Tooling](/guide/ai-tooling)) for the writing and research work:
 triage, the record, CVSS, CWE and CAPEC, the affected versions, and the final
 check. The agent proposes, and you review and decide on the case page.
@@ -222,7 +222,7 @@ own. The
 Varsel also ships a Claude Code plugin of skills covering common coordinator
 tasks: scoring, classification, drafting, and validating a record before
 submission. [AI Tooling](/guide/ai-tooling) covers installing the plugin and
-connecting the MCP server; [API Access](/api-access) covers authentication
+connecting the MCP server; [API Access](/guide/api-access) covers authentication
 and automating your work with other tooling.
 
 :::warning
@@ -236,7 +236,7 @@ yourself.
 - [Contact](/contact) — Reach the CNA Points of Contact
 - [CVE Criteria](/cve-criteria) — What qualifies for a CVE
 - [Varsel Guide](/guide) — Working in the CNA's case tooling
-- [API Access](/api-access) — GraphQL and MCP access to the tooling
+- [API Access](/guide/api-access) — GraphQL and MCP access to the tooling
 - [Maintainer Process](/maintainer-process) — Share this with maintainers
 - [Security Policy](/security-policy) — Full disclosure policy & timelines
 - [CVSS v4.0 User Guide](https://www.first.org/cvss/v4.0/user-guide) — Learn to score vulnerabilities

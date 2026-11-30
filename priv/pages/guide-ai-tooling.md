@@ -27,7 +27,7 @@ the GitHub advisory, or report a case to a repository's maintainers on
 GitHub. An agent working over MCP states facts as proposals and
 recommendations; a human reviews and accepts them in the UI.
 
-See [API Access](/api-access) for how to connect a client and authenticate.
+See [API Access](/guide/api-access) for how to connect a client and authenticate.
 MCP clients handle the OAuth flow themselves, so pointing one at the URL and
 approving the consent screen is the whole setup.
 

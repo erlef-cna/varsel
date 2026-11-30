@@ -33,7 +33,7 @@ defmodule VarselWeb.PageController do
 
   def page(conn, _params) do
     # %BASE_URL% lets compiled page bodies (e.g. the API samples on
-    # /api-access) reference this deployment's own URL.
+    # /guide/api-access) reference this deployment's own URL.
     page = Varsel.Content.get_page!(conn.assigns.page_id)
     body = String.replace(page.body, "%BASE_URL%", VarselWeb.Endpoint.url())
 

@@ -13,7 +13,7 @@ description: Open a new draft CVE case in Varsel from a GitHub advisory or a pas
 
 File a new vulnerability as a draft case in Varsel using the `varsel` MCP tools. This assumes the
 Varsel MCP server is already installed and authenticated (`/mcp`); see
-<https://cna.erlef.org/api-access#mcp>. If the `mcp__varsel__*` tools are unavailable, stop and have
+<https://cna.erlef.org/guide/api-access#mcp>. If the `mcp__varsel__*` tools are unavailable, stop and have
 the user connect it first.
 
 ## Cases, facts, and proposals

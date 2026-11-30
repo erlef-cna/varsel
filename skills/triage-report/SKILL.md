@@ -13,7 +13,7 @@ description: Triage a reported Varsel case - check the report's claims, look for
 
 Triage one case that a vulnerability report opened, through the `varsel` MCP tools, and leave a
 recommendation for the human who decides. This assumes the Varsel MCP server is installed and
-authenticated (`/mcp`); see <https://cna.erlef.org/api-access#mcp>. If the `mcp__varsel__*`
+authenticated (`/mcp`); see <https://cna.erlef.org/guide/api-access#mcp>. If the `mcp__varsel__*`
 tools are unavailable, stop and have the user connect it first.
 
 **You recommend. A human accepts, rejects, merges or splits.** There is no MCP tool for any of
