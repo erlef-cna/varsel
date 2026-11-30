@@ -104,6 +104,7 @@ defmodule VarselWeb.CaseLifecycle do
     Enum.filter(
       [
         %{id: :workspace, label: "Workspace", navigate: ~p"/cases/#{case_id}"},
+        %{id: :disclosure, label: "Disclosure", navigate: ~p"/cases/#{case_id}/disclosure"},
         %{
           id: :comments,
           label: "Comments",

@@ -69,8 +69,8 @@ defmodule VarselWeb.PredisclosureListsLive do
 
   def handle_event("configure", %{"form" => params}, socket) do
     case AshPhoenix.Form.submit(socket.assigns.configure_form, params: selector_params(params)) do
-      {:ok, _list} ->
-        {:noreply, socket |> put_flash(:info, "Selectors saved.") |> assign_configure_form()}
+      {:ok, list} ->
+        {:noreply, socket |> put_flash(:info, "Selectors saved.") |> assign_configure_form(list)}
 
       {:error, form} ->
         {:noreply, assign(socket, configure_form: form, configure_text: params)}
@@ -164,7 +164,11 @@ defmodule VarselWeb.PredisclosureListsLive do
     assign(socket, create_form: form, create_text: %{})
   end
 
-  defp assign_configure_form(%{assigns: %{list: %{kind: :selector} = list}} = socket) do
+  # The saved list comes back from the action. The `:list` assign only
+  # catches up once the change is broadcast.
+  defp assign_configure_form(socket), do: assign_configure_form(socket, socket.assigns.list)
+
+  defp assign_configure_form(socket, %{kind: :selector} = list) do
     form =
       list
       |> AshPhoenix.Form.for_update(:configure, as: "form", actor: socket.assigns.current_user)
@@ -173,7 +177,7 @@ defmodule VarselWeb.PredisclosureListsLive do
     assign(socket, configure_form: form, configure_text: selector_text(list))
   end
 
-  defp assign_configure_form(socket), do: assign(socket, configure_form: nil, configure_text: %{})
+  defp assign_configure_form(socket, _manual), do: assign(socket, configure_form: nil, configure_text: %{})
 
   # The patterns arrive one per line and the lead in days. Neither is an
   # attribute, so they become the list and the duration the action takes.

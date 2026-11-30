@@ -277,6 +277,10 @@ defmodule Varsel.Notifications.Emails do
     url(~p"/cases/#{case_id}/cve/diff")
   end
 
+  defp subject_url(%Notification{kind: :disclosure_overdue, case_id: case_id}) do
+    url(~p"/cases/#{case_id}/disclosure")
+  end
+
   defp subject_url(%Notification{case_id: case_id}) do
     url(~p"/cases/#{case_id}")
   end
