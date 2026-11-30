@@ -30,7 +30,7 @@ defmodule Varsel.Cases.Case.Changes.SyncPredisclosureLists do
       )
 
     on_case = MapSet.new(case_record.predisclosure_lists, & &1.id)
-    facts = facts(case_record)
+    facts = Selector.facts(case_record)
     now = DateTime.utc_now()
 
     list_ids =
@@ -45,22 +45,5 @@ defmodule Varsel.Cases.Case.Changes.SyncPredisclosureLists do
     else
       Ash.Changeset.manage_relationship(changeset, :predisclosure_lists, list_ids, type: :append)
     end
-  end
-
-  defp facts(case_record) do
-    packages = case_record.affected_packages
-
-    %{
-      purls:
-        for(
-          package <- packages,
-          channel <- package.channels,
-          is_binary(channel.purl),
-          do: channel.purl
-        ),
-      repo_urls: for(%{repo_url: url} <- packages, not is_nil(url), do: to_string(url)),
-      tlp_label: case_record.tlp.label,
-      planned_disclosure_at: case_record.planned_disclosure_at
-    }
   end
 end

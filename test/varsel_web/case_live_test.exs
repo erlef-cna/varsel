@@ -1660,7 +1660,7 @@ defmodule VarselWeb.CaseLiveTest do
     } do
       case_record = Fixtures.open_case(poc)
 
-      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/disclosure")
 
       assert has_element?(lv, "#case-tlp", "TLP:RED")
       assert has_element?(lv, "#case-disclosure", "TLP:RED")
@@ -1685,17 +1685,18 @@ defmodule VarselWeb.CaseLiveTest do
       assert lv |> element("#case-tlp-caveat") |> render() =~ "The security WG only."
     end
 
-    test "suggesting a caveat files one TLP suggestion with the label and the caveat", %{
+    test "on the Disclosure tab, someone who may not edit suggests, with no toggle to flip", %{
       conn: conn,
-      poc: poc,
-      supporter: supporter
+      poc: poc
     } do
       case_record = Fixtures.open_case(poc)
-      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+      collaborator = Fixtures.register_user("disclosure_collaborator")
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: collaborator.id}, actor: poc)
 
-      {:ok, lv, _html} = conn |> log_in(supporter) |> live(~p"/cases/#{case_record.id}")
+      {:ok, lv, _html} =
+        conn |> log_in(collaborator) |> live(~p"/cases/#{case_record.id}/disclosure")
 
-      lv |> element("#suggest-toggle input") |> render_click()
+      refute has_element?(lv, "#suggest-toggle")
 
       lv
       |> element(~s{button[phx-click=edit_section][phx-value-section=disclosure]})
@@ -1721,13 +1722,41 @@ defmodule VarselWeb.CaseLiveTest do
              )
     end
 
+    test "on the Disclosure tab, someone who may edit edits directly", %{
+      conn: conn,
+      poc: poc,
+      supporter: supporter
+    } do
+      case_record = Fixtures.open_case(poc)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+
+      {:ok, lv, _html} =
+        conn |> log_in(supporter) |> live(~p"/cases/#{case_record.id}/disclosure")
+
+      refute has_element?(lv, "#suggest-toggle")
+
+      lv
+      |> element(~s{button[phx-click=edit_section][phx-value-section=disclosure]})
+      |> render_click()
+
+      lv
+      |> form("#case-disclosure-form", %{
+        "form" => %{"tlp" => %{"label" => "green", "caveat" => ""}}
+      })
+      |> render_submit()
+
+      assert [] = Cases.list_open_case_proposals!(case_record.id, actor: poc)
+      assert Ash.get!(Case, case_record.id, authorize?: false).tlp.label == :green
+      assert lv |> element("#case-tlp") |> render() =~ "TLP:GREEN"
+    end
+
     test "the disclosure panel sets the planned disclosure date and flags a passed one", %{
       conn: conn,
       poc: poc
     } do
       case_record = Fixtures.open_case(poc)
 
-      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/disclosure")
 
       assert lv |> element("#case-planned-disclosure") |> render() =~ "not set"
 
@@ -1771,7 +1800,7 @@ defmodule VarselWeb.CaseLiveTest do
           actor: supporter
         )
 
-      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/disclosure")
 
       assert lv |> element("#disclosure #suggestion-#{proposal.id}") |> render() =~
                "2030-03-01T12:00:00Z"
@@ -1788,7 +1817,7 @@ defmodule VarselWeb.CaseLiveTest do
       proposal =
         Cases.propose_tlp!(%{case_id: case_record.id, value: %{label: :green}}, actor: supporter)
 
-      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/disclosure")
 
       assert has_element?(lv, "#disclosure #suggestion-#{proposal.id} .tlp-red", "TLP:RED")
       assert has_element?(lv, "#disclosure #suggestion-#{proposal.id} .tlp-green", "TLP:GREEN")

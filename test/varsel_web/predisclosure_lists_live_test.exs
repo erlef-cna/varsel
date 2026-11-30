@@ -135,6 +135,32 @@ defmodule VarselWeb.PredisclosureListsLiveTest do
       assert render(lv) =~ "Selectors saved."
     end
 
+    test "saving the selectors keeps what was saved in the form", %{conn: conn, poc: poc} do
+      list =
+        Predisclosure.create_predisclosure_list!(
+          "Acme",
+          %{kind: :selector, purl_patterns: ["pkg:hex/acme*"]},
+          actor: poc
+        )
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/predisclosure-lists/#{list.id}")
+
+      params = %{
+        "purl_patterns_text" => "pkg:hex/acme*",
+        "repo_url_patterns_text" => "",
+        "max_tlp" => "green",
+        "max_lead_days" => "1"
+      }
+
+      lv |> form("#configure-list-form", %{"form" => params}) |> render_change()
+      lv |> form("#configure-list-form", %{"form" => params}) |> render_submit()
+
+      assert %Duration{day: 1} =
+               Predisclosure.get_predisclosure_list!(list.id, actor: poc).max_lead
+
+      assert has_element?(lv, "#configure-list-form input[name='form[max_lead_days]'][value='1']")
+    end
+
     test "a manual list has no selector settings", %{conn: conn, poc: poc} do
       list = Predisclosure.create_predisclosure_list!("Hand-picked", actor: poc)
       {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/predisclosure-lists/#{list.id}")
@@ -169,62 +195,24 @@ defmodule VarselWeb.PredisclosureListsLiveTest do
   end
 
   describe "the case workspace" do
-    test "a POC puts a case on several lists from the disclosure box, and takes it off again", %{
+    test "the workspace has no disclosure box; the Disclosure tab carries it", %{
       conn: conn,
       poc: poc
     } do
-      first = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
-      second = Predisclosure.create_predisclosure_list!("Vendors", actor: poc)
+      list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
       case_record = Fixtures.open_case(poc)
+      Cases.set_case_predisclosure_lists!(case_record, [list.id], actor: poc)
 
       {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
 
-      assert has_element?(lv, "#disclosure #case-lists", "none")
+      refute has_element?(lv, "#case-disclosure")
+      refute has_element?(lv, "#case-lists")
+      assert has_element?(lv, "a[href='/cases/#{case_record.id}/disclosure']", "Disclosure")
 
-      lv |> element("#edit-lists") |> render_click()
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/disclosure")
 
-      lv
-      |> form("#case-lists-form", %{"list_ids" => ["", first.id, second.id]})
-      |> render_submit()
-
-      assert has_element?(lv, "#disclosure #case-list-#{first.id}", "Distributors")
-      assert has_element?(lv, "#disclosure #case-list-#{second.id}", "Vendors")
-
-      lv |> element("#edit-lists") |> render_click()
-      lv |> form("#case-lists-form", %{"list_ids" => [""]}) |> render_submit()
-
-      assert render(lv) =~ "none"
-      refute has_element?(lv, "#case-list-#{first.id}")
-    end
-
-    test "a selector list shows as matched and is not offered in the editor", %{
-      conn: conn,
-      poc: poc
-    } do
-      manual = Predisclosure.create_predisclosure_list!("Hand-picked", actor: poc)
-
-      selector =
-        Predisclosure.create_predisclosure_list!(
-          "Matched",
-          %{kind: :selector, purl_patterns: ["pkg:hex/acme*"]},
-          actor: poc
-        )
-
-      case_record = Fixtures.open_case(poc)
-
-      Ash.Seed.seed!(Varsel.Predisclosure.ListMember, %{
-        case_id: case_record.id,
-        list_id: selector.id
-      })
-
-      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
-
-      assert has_element?(lv, "#case-list-#{selector.id}[title]", "Matched")
-      assert has_element?(lv, "#case-list-#{selector.id}", "selector")
-      refute has_element?(lv, "#case-list-#{manual.id}")
-      lv |> element("#edit-lists") |> render_click()
-      assert has_element?(lv, "#case-lists-form input[value='#{manual.id}']")
-      refute has_element?(lv, "#case-lists-form input[value='#{selector.id}']")
+      assert has_element?(lv, "#case-disclosure", "TLP:RED")
+      assert has_element?(lv, "#case-list-#{list.id}", "Distributors")
     end
 
     test "a subscriber sees the case but not the lists it is on", %{
@@ -246,6 +234,87 @@ defmodule VarselWeb.PredisclosureListsLiveTest do
       refute has_element?(lv, "#case-lists")
       refute render(lv) =~ "Distributors"
       assert render(lv) =~ "Shared with distributors"
+
+      {:ok, lv, _html} =
+        conn |> log_in(subscriber) |> live(~p"/cases/#{case_record.id}/disclosure")
+
+      assert has_element?(lv, "#case-disclosure", "TLP:RED")
+      refute has_element?(lv, "#case-lists")
+      refute has_element?(lv, "#selector-lists")
+      refute render(lv) =~ "Distributors"
+    end
+  end
+
+  describe "the Disclosure tab" do
+    test "a POC puts a case on several manual lists and takes it off again", %{
+      conn: conn,
+      poc: poc
+    } do
+      first = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+      second = Predisclosure.create_predisclosure_list!("Vendors", actor: poc)
+      case_record = Fixtures.open_case(poc)
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/disclosure")
+
+      assert has_element?(lv, "#case-lists", "Not on any list.")
+
+      lv |> element("#edit-lists") |> render_click()
+
+      lv
+      |> form("#case-lists-form", %{"list_ids" => ["", first.id, second.id]})
+      |> render_submit()
+
+      assert has_element?(lv, "#case-list-#{first.id}", "Distributors")
+      assert has_element?(lv, "#case-list-#{second.id}", "Vendors")
+
+      lv |> element("#edit-lists") |> render_click()
+      lv |> form("#case-lists-form", %{"list_ids" => [""]}) |> render_submit()
+
+      assert has_element?(lv, "#case-lists", "Not on any list.")
+    end
+
+    test "selector lists show only when a pattern matches, with what holds the case back", %{
+      conn: conn,
+      poc: poc
+    } do
+      manual = Predisclosure.create_predisclosure_list!("Hand-picked", actor: poc)
+
+      selector = fn name, attrs ->
+        Predisclosure.create_predisclosure_list!(
+          name,
+          Map.merge(%{kind: :selector, repo_url_patterns: ["https://github.com/acme/*"]}, attrs),
+          actor: poc
+        )
+      end
+
+      strict = selector.("Strict", %{})
+      on_case = selector.("Joined", %{max_tlp: :red})
+      waiting = selector.("Waiting", %{max_tlp: :red, max_lead: "P7D"})
+      ready = selector.("Ready", %{max_tlp: :red})
+      unrelated = selector.("Unrelated", %{repo_url_patterns: ["https://github.com/other/*"]})
+
+      case_record = Fixtures.open_case(poc)
+      Fixtures.add_affected_package(poc, case_record)
+
+      Ash.Seed.seed!(Varsel.Predisclosure.ListMember, %{
+        case_id: case_record.id,
+        list_id: on_case.id
+      })
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/disclosure")
+
+      assert has_element?(lv, "#selector-#{strict.id}", "is above TLP:GREEN")
+      assert has_element?(lv, "#selector-#{strict.id}", "Held back")
+      assert has_element?(lv, "#selector-#{strict.id}", "https://github.com/acme/acme_lib")
+      assert has_element?(lv, "#selector-#{on_case.id}", "On the list")
+      assert has_element?(lv, "#selector-#{waiting.id}", "No planned disclosure date")
+      assert has_element?(lv, "#selector-#{waiting.id}", "Held back")
+      assert has_element?(lv, "#selector-#{ready.id}", "Joins on the next sync")
+      refute has_element?(lv, "#selector-#{unrelated.id}")
+
+      lv |> element("#edit-lists") |> render_click()
+      assert has_element?(lv, "#case-lists-form input[value='#{manual.id}']")
+      refute has_element?(lv, "#case-lists-form input[value='#{on_case.id}']")
     end
   end
 end

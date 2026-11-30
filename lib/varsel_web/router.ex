@@ -193,6 +193,7 @@ defmodule VarselWeb.Router do
       live "/cases/:id/osv/diff", CaseRecordLive, :osv_diff
       live "/cases/:id/advisory", CaseRecordLive, :advisory
       live "/cases/:id/publication", CaseRecordLive, :publication
+      live "/cases/:id/disclosure", CaseDetailLive, :disclosure
 
       live "/users", UserManagementLive, :index
       live "/predisclosure-lists", PredisclosureListsLive, :index

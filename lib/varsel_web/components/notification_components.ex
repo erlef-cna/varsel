@@ -347,5 +347,8 @@ defmodule VarselWeb.NotificationComponents do
     do: ~p"/cases/#{case_id}/comments"
 
   def subject_path(%{kind: :record_drifted, case_id: case_id}), do: ~p"/cases/#{case_id}/cve/diff"
+
+  def subject_path(%{kind: :disclosure_overdue, case_id: case_id}), do: ~p"/cases/#{case_id}/disclosure"
+
   def subject_path(%{case_id: case_id}), do: ~p"/cases/#{case_id}"
 end

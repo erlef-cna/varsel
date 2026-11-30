@@ -45,6 +45,7 @@ defmodule VarselWeb.CaseDetailLive do
   alias Varsel.Cases.Readiness
   alias Varsel.Cases.VersionEvent
   alias Varsel.Predisclosure
+  alias Varsel.Predisclosure.Selector
   alias Varsel.Types.CVSS
   alias VarselWeb.AffectedComponents
   alias VarselWeb.CaseLifecycle
@@ -142,7 +143,7 @@ defmodule VarselWeb.CaseDetailLive do
         # /edit and /propose act as deep links into the one workspace:
         # summary open for editing, suggest preset accordingly.
         suggest?: socket.assigns.live_action == :propose,
-        editing_section: if(socket.assigns.live_action == :view, do: nil, else: "summary"),
+        editing_section: if(socket.assigns.live_action in [:view, :disclosure], do: nil, else: "summary"),
         mode: :view,
         refreshing: false,
         child_form: nil,
@@ -644,7 +645,9 @@ defmodule VarselWeb.CaseDetailLive do
 
   defp assign_case(socket, case_record) do
     actor = socket.assigns.current_user
-    mode = derive_mode(case_record, actor, socket.assigns.suggest?)
+    # The Disclosure tab has no suggest toggle: whoever may edit edits directly.
+    suggest? = socket.assigns.suggest? and socket.assigns.live_action != :disclosure
+    mode = derive_mode(case_record, actor, suggest?)
 
     # Propose mode works against the projection: the case with every open
     # proposal applied as if accepted.
@@ -665,29 +668,46 @@ defmodule VarselWeb.CaseDetailLive do
       mode: mode,
       content_form: content_form,
       can_refresh: Cases.can_refresh_case_derivation?(actor, case_record, validate?: true),
-      case_lists: case_lists(case_record, actor),
-      list_options: list_options(case_record, actor),
+      lists: lists(socket.assigns.live_action, case_record, actor),
       page_title: case_record.title || "Case"
     )
   end
 
   # The lists the case is on, for whoever may see them; nil for anyone else.
-  defp case_lists(case_record, actor) do
+  # The case's lists, the manual lists a POC may choose and every selector
+  # list whose patterns match one of the case's packages, with what holds the
+  # case back. Nil off the Disclosure tab and for anyone who may not see lists.
+  defp lists(:disclosure, case_record, actor) do
     if Ash.can?({case_record, :set_predisclosure_lists}, actor) do
-      case_record
-      |> Ash.load!(:predisclosure_lists, actor: actor)
-      |> Map.fetch!(:predisclosure_lists)
+      all = Predisclosure.list_predisclosure_lists!(actor: actor)
+
+      loaded =
+        Ash.load!(case_record, [:predisclosure_lists, affected_packages: [channels: [:purl]]], actor: actor)
+
+      on_case = MapSet.new(loaded.predisclosure_lists, & &1.id)
+      facts = Selector.facts(loaded)
+      now = DateTime.utc_now()
+
+      selector_rows =
+        for %{kind: :selector} = list <- all,
+            explanation = Selector.explain(list, facts, now),
+            explanation.matches != [],
+            do: %{
+              list: list,
+              explanation: explanation,
+              on_case?: MapSet.member?(on_case, list.id)
+            }
+
+      %{
+        on_case: loaded.predisclosure_lists,
+        manual: Enum.filter(all, &(&1.kind == :manual)),
+        tlp_label: facts.tlp_label,
+        selector_rows: selector_rows
+      }
     end
   end
 
-  # Every manual list a POC may put the case on; nil for anyone who may not.
-  defp list_options(case_record, actor) do
-    if Ash.can?({case_record, :set_predisclosure_lists}, actor) do
-      [actor: actor, query: [filter: [kind: :manual]]]
-      |> Predisclosure.list_predisclosure_lists!()
-      |> Enum.map(&{&1.name, &1.id})
-    end
-  end
+  defp lists(_live_action, _case_record, _actor), do: nil
 
   # Intent is a property of the save, not the page: who you are and the case
   # state decide whether edits apply directly or become suggestions. The
@@ -929,14 +949,29 @@ defmodule VarselWeb.CaseDetailLive do
         case_record={@case_record}
         public_href={CaseLifecycle.public_cve_href(@case_record)}
         tabs={CaseLifecycle.tabs(@case_record)}
-        active={:workspace}
+        active={if @live_action == :disclosure, do: :disclosure, else: :workspace}
       >
         <:actions>
           <CaseLifecycle.lifecycle_actions case_record={@case_record} current_user={@current_user} />
         </:actions>
       </.case_header>
 
-      <.page_container width={:wide}>
+      <.page_container :if={@live_action == :disclosure} class="space-y-4">
+        <div id="disclosure">
+          <.disclosure_section
+            case_record={@display_case}
+            raw_case_record={@case_record}
+            content_form={@editing_section == "disclosure" && @content_form}
+            mode={@mode}
+            current_user={@current_user}
+            can_resolve={can_edit?(@case_record, @current_user)}
+          />
+        </div>
+        <.lists_panel :if={@lists} lists={@lists} editing={@lists_editing} />
+        <.selector_panel :if={@lists} lists={@lists} />
+      </.page_container>
+
+      <.page_container :if={@live_action != :disclosure} width={:wide}>
         <:left width={:narrow} class="lg:sticky lg:top-24">
           <.suggest_toggle
             :if={@mode != :view and can_propose?(@case_record, @current_user)}
@@ -956,19 +991,6 @@ defmodule VarselWeb.CaseDetailLive do
             forced?={suggest_forced?(@case_record, @current_user)}
             class="lg:hidden"
           />
-          <div id="disclosure">
-            <.disclosure_section
-              case_record={@display_case}
-              raw_case_record={@case_record}
-              case_lists={@case_lists}
-              list_options={@list_options}
-              lists_editing={@lists_editing}
-              content_form={@editing_section == "disclosure" && @content_form}
-              mode={@mode}
-              current_user={@current_user}
-              can_resolve={can_edit?(@case_record, @current_user)}
-            />
-          </div>
           <div id="summary">
             <.content_section
               case_record={@display_case}
@@ -1177,7 +1199,7 @@ defmodule VarselWeb.CaseDetailLive do
                   <span class="text-base-content/50">— <.user_name user={proposal.author} /></span>
                 </span>
                 <.link
-                  href={"#suggestion-#{proposal.id}"}
+                  href={suggestion_href(@case_record, proposal)}
                   class="link link-hover text-primary text-xs ml-auto shrink-0"
                 >
                   Jump
@@ -1232,13 +1254,10 @@ defmodule VarselWeb.CaseDetailLive do
     open = Enum.filter(proposals, &(&1.state == :open))
     counts = Enum.frequencies_by(open, &section_for_proposal/1)
 
-    disclosure = %{id: "disclosure", label: "Disclosure", status: nil}
-
     sections =
-      Enum.map(
-        [disclosure | Readiness.sections(display_case)],
-        &Map.put(&1, :suggestions, Map.get(counts, &1.id, 0))
-      )
+      display_case
+      |> Readiness.sections()
+      |> Enum.map(&Map.put(&1, :suggestions, Map.get(counts, &1.id, 0)))
 
     sections ++
       [%{id: "suggestions", label: "Suggestions", status: nil, suggestions: length(open)}]
@@ -1262,6 +1281,14 @@ defmodule VarselWeb.CaseDetailLive do
        when state not in [:closed, :merged], do: DateTime.before?(at, DateTime.utc_now())
 
   defp disclosure_passed?(_case_record), do: false
+
+  # Disclosure suggestions render on the Disclosure tab.
+  defp suggestion_href(case_record, proposal) do
+    case section_for_proposal(proposal) do
+      "disclosure" -> ~p"/cases/#{case_record.id}/disclosure" <> "#suggestion-#{proposal.id}"
+      _section -> "#suggestion-#{proposal.id}"
+    end
+  end
 
   defp open_proposals(case_record) do
     Enum.filter(case_record.proposals, &(&1.state == :open))
@@ -1635,57 +1662,6 @@ defmodule VarselWeb.CaseDetailLive do
         </div>
       </div>
 
-      <div :if={@case_lists} id="case-lists" class="mt-3 border-t border-base-300 pt-3 text-sm">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-semibold text-base-content/70">Pre-disclosure lists:</span>
-          <span
-            :for={list <- @case_lists}
-            id={"case-list-#{list.id}"}
-            class="badge badge-outline badge-sm gap-1"
-            title={if list.kind == :selector, do: "Joined through the list's selectors"}
-          >
-            {list.name}
-            <span :if={list.kind == :selector} class="text-base-content/60">· selector</span>
-          </span>
-          <span :if={@case_lists == []} class="text-base-content/60">none</span>
-          <button
-            :if={@list_options && !@lists_editing}
-            id="edit-lists"
-            class="link link-hover text-primary ml-auto"
-            phx-click="edit_lists"
-          >
-            Change lists
-          </button>
-        </div>
-
-        <form
-          :if={@list_options && @lists_editing}
-          id="case-lists-form"
-          phx-submit="save_lists"
-          class="mt-2 space-y-2 rounded-lg border border-base-300 bg-base-200 p-3"
-        >
-          <%!-- Sentinel so unchecking every box still submits the field. --%>
-          <input type="hidden" name="list_ids[]" value="" />
-          <p :if={@list_options == []} class="text-base-content/60">
-            No manual lists exist yet. A POC creates them on the Lists page.
-          </p>
-          <label :for={{name, id} <- @list_options} class="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              name="list_ids[]"
-              value={id}
-              checked={Enum.any?(@case_lists, &(&1.id == id))}
-              class="checkbox checkbox-xs"
-            />
-            {name}
-          </label>
-          <div class="flex gap-2">
-            <button type="submit" class="btn btn-sm btn-eef">Save lists</button>
-            <button type="button" class="btn btn-sm btn-ghost" phx-click="cancel_lists">Cancel</button>
-          </div>
-        </form>
-      </div>
-
       <.inline_suggestions
         case_record={@raw_case_record}
         section_id="disclosure"
@@ -1695,6 +1671,153 @@ defmodule VarselWeb.CaseDetailLive do
     </.panel>
     """
   end
+
+  attr :lists, :map, required: true
+  attr :editing, :boolean, required: true
+
+  defp lists_panel(assigns) do
+    ~H"""
+    <.panel>
+      <:title>Pre-disclosure lists</:title>
+      <:actions>
+        <button
+          :if={!@editing}
+          id="edit-lists"
+          class="link link-hover text-primary"
+          phx-click="edit_lists"
+        >
+          Change manual lists
+        </button>
+      </:actions>
+
+      <div id="case-lists" class="flex flex-wrap items-center gap-2 text-sm">
+        <span
+          :for={list <- @lists.on_case}
+          id={"case-list-#{list.id}"}
+          class="badge badge-outline badge-sm"
+          title={if list.kind == :selector, do: "Joined through the list's selectors"}
+        >
+          {list.name}
+          <span :if={list.kind == :selector} class="text-base-content/60">· selector</span>
+        </span>
+        <span :if={@lists.on_case == []} class="text-base-content/60">Not on any list.</span>
+      </div>
+
+      <form
+        :if={@editing}
+        id="case-lists-form"
+        phx-submit="save_lists"
+        class="mt-3 space-y-2 rounded-lg border border-base-300 bg-base-200 p-3 text-sm"
+      >
+        <%!-- Sentinel so unchecking every box still submits the field. --%>
+        <input type="hidden" name="list_ids[]" value="" />
+        <p :if={@lists.manual == []} class="text-base-content/60">
+          No manual lists exist yet. Create them on the Lists page.
+        </p>
+        <label :for={list <- @lists.manual} class="flex cursor-pointer items-center gap-2">
+          <input
+            type="checkbox"
+            name="list_ids[]"
+            value={list.id}
+            checked={Enum.any?(@lists.on_case, &(&1.id == list.id))}
+            class="checkbox checkbox-xs"
+          />
+          {list.name}
+        </label>
+        <div class="flex gap-2">
+          <button type="submit" class="btn btn-sm btn-eef">Save lists</button>
+          <button type="button" class="btn btn-sm btn-ghost" phx-click="cancel_lists">Cancel</button>
+        </div>
+      </form>
+    </.panel>
+    """
+  end
+
+  attr :lists, :map, required: true
+
+  defp selector_panel(assigns) do
+    ~H"""
+    <.panel>
+      <:title>Selector lists</:title>
+      <p class="mb-3 text-sm text-base-content/70">
+        The selector lists whose patterns match one of this case's packages, and whether the case
+        meets the rest of their limits. A case that joined stays on the list.
+      </p>
+      <p
+        :if={@lists.selector_rows == []}
+        id="no-selector-matches"
+        class="text-sm text-base-content/60"
+      >
+        No selector list's patterns match this case's packages.
+      </p>
+      <div :if={@lists.selector_rows != []} class="overflow-x-auto">
+        <table id="selector-lists" class="table table-sm">
+          <thead>
+            <tr>
+              <th>List</th>
+              <th>Matched</th>
+              <th>TLP</th>
+              <th>Lead</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={row <- @lists.selector_rows} id={"selector-#{row.list.id}"}>
+              <td>
+                <.link
+                  navigate={~p"/predisclosure-lists/#{row.list.id}"}
+                  class="link link-hover font-medium"
+                >
+                  {row.list.name}
+                </.link>
+              </td>
+              <td class="font-mono text-xs">
+                <div :for={{pattern, value} <- row.explanation.matches}>
+                  {pattern} <span class="text-base-content/50">→</span> {value}
+                </div>
+              </td>
+              <td class={[
+                "text-xs",
+                row.explanation.tlp == :too_restricted && "text-[color:var(--error-ink)]"
+              ]}>
+                {Label.label(@lists.tlp_label)}
+                <span :if={row.explanation.tlp == :ok}>within {Label.label(row.list.max_tlp)}</span>
+                <span :if={row.explanation.tlp == :too_restricted}>
+                  is above {Label.label(row.list.max_tlp)}
+                </span>
+              </td>
+              <td class={[
+                "text-xs",
+                row.explanation.lead not in [:no_limit, :ok] && "text-[color:var(--warning-ink)]"
+              ]}>
+                {lead_text(row.explanation.lead)}
+              </td>
+              <td>
+                <span class={["badge badge-sm whitespace-nowrap", elem(selector_status(row), 1)]}>
+                  {elem(selector_status(row), 0)}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </.panel>
+    """
+  end
+
+  defp selector_status(%{on_case?: true}), do: {"On the list", "badge-success"}
+
+  defp selector_status(%{explanation: explanation}) do
+    if Selector.taken?(explanation),
+      do: {"Joins on the next sync", "badge-info"},
+      else: {"Held back", "badge-warning"}
+  end
+
+  defp lead_text(:no_limit), do: "No lead limit"
+  defp lead_text(:ok), do: "Within the lead"
+  defp lead_text(:no_date), do: "No planned disclosure date"
+
+  defp lead_text({:joins_at, at}), do: "Lead reached #{Calendar.strftime(at, "%Y-%m-%d %H:%M UTC")}"
 
   # One card per affected product. Deriving runs case-wide, so its state and
   # its button live here rather than on each card.
