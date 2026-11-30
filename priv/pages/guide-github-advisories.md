@@ -54,7 +54,9 @@ spelled the way GitHub spells them. Description content outside these
 sections shows as a warning and is never pulled.
 
 - **Pull** a field when the advisory is right. A pull adds and replaces
-  values on the case and never removes one.
+  values on the case and never removes one, except for CWEs: a pull
+  overwrites the case's CWEs with the advisory's, and a push overwrites the
+  advisory's CWEs with the case's.
 - **Push** a field when the case is right. A push writes to the advisory as
   you, so GitHub decides whether you may.
 - **Refresh** reads the advisory again after it changed on GitHub.

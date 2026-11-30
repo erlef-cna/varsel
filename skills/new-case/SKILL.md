@@ -322,7 +322,7 @@ over. The linked advisory renders its own reference (Step 6).
 For a case that already exists and is not yet linked, `link_github_advisory` links it, then
 `get_case_github_advisory` shows the diff of the case against the advisory, one row per field
 with a `status`, and `pull_github_advisory` with `fields` takes over what the diff shows the
-case lacks (`title`, the description sections `description` (the Summary), `details`, `proof_of_concept`, `workarounds`, `configurations` and `solutions`, then `cvss_v4`, `weaknesses`, `credits`, `affected`). The `impact` and `references` sections cannot be pulled. An `unmapped` row lists advisory content outside every section, which no pull takes; report it to the user. A pull is a direct edit,
+case lacks (`title`, the description sections `description` (the Summary), `details`, `proof_of_concept`, `workarounds`, `configurations` and `solutions`, then `cvss_v4`, `weaknesses`, `credits`, `affected`). Pulling `weaknesses` overwrites the case's CWEs with the advisory's. The `impact` and `references` sections cannot be pulled. An `unmapped` row lists advisory content outside every section, which no pull takes; report it to the user. A pull is a direct edit,
 not a proposal, so pull only what the diff shows and say what you pulled in the summary.
 
 Both take **no version boundary** from the advisory. The introducing and fix commits stay yours

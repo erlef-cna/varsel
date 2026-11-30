@@ -235,7 +235,11 @@ defmodule Varsel.Cases.GitHubAdvisory.DiffTest do
         otp_advisory()
       )
 
-    assert %{status: :differs, ours: [770, 400], theirs: [770]} = one(rows, :weaknesses)
+    assert %{status: :differs, ours: [770, 400], theirs: [770]} =
+             weaknesses = one(rows, :weaknesses)
+
+    assert Diff.pullable?(weaknesses)
+    assert Diff.pushable?(weaknesses)
 
     # Whaileee has no GitHub account here, so GitHub's credit for that login is missing.
     assert %{status: :differs, theirs: [%{login: "garazdawi"}, %{login: "whaileee"}]} =
@@ -520,7 +524,7 @@ defmodule Varsel.Cases.GitHubAdvisory.DiffTest do
     assert %{status: :differs, ours: %{ranges: [">= 1.0.0"], patched: []}} = one(rows, :affected)
   end
 
-  test "CWEs pull when the advisory has one the case lacks, and push the other way round" do
+  test "CWEs pull and push whenever the two sets differ" do
     rows = Diff.rows(case_record(%{weaknesses: [%CaseWeakness{cwe_id: 79}]}), hex_advisory())
     assert %{status: :differs, ours: [79], theirs: [113]} = one(rows, :weaknesses)
     assert Diff.pullable?(one(rows, :weaknesses))
@@ -532,7 +536,7 @@ defmodule Varsel.Cases.GitHubAdvisory.DiffTest do
         hex_advisory()
       )
 
-    refute Diff.pullable?(one(rows, :weaknesses))
+    assert Diff.pullable?(one(rows, :weaknesses))
     assert Diff.pushable?(one(rows, :weaknesses))
 
     rows = Diff.rows(case_record(%{weaknesses: []}), hex_advisory())
