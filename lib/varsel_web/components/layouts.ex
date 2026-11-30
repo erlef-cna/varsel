@@ -440,6 +440,7 @@ defmodule VarselWeb.Layouts do
             <li><.link navigate={~p"/common-weaknesses"}>Common Weaknesses</.link></li>
             <li><.link href={~p"/cves/index.json"}>CVE index (JSON)</.link></li>
             <li><.link href={~p"/osv/all.json"}>OSV feed (JSON)</.link></li>
+            <li><.link href={~p"/data-sources"}>Data Sources</.link></li>
           </ul>
         </div>
 
@@ -491,7 +492,7 @@ defmodule VarselWeb.Layouts do
       {"Coordinator Process", ~p"/coordinator-process"},
       {"Varsel Guide", ~p"/guide"},
       {"Data Licensing", ~p"/data-licensing"},
-      {"API Access", ~p"/api-access"},
+      {"Data Sources", ~p"/data-sources"},
       {"Contact", ~p"/contact"}
     ]
   end

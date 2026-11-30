@@ -33,7 +33,7 @@ authenticated**. They call `mcp__varsel__*` tools, so the server must be
 connected and logged in (`/mcp`) with a Varsel API key or OAuth token before
 running any skill — without it, the tools the skills invoke are unavailable.
 
-See <https://cna.erlef.org/api-access#mcp> for how to connect and authenticate.
+See <https://cna.erlef.org/guide/api-access#mcp> for how to connect and authenticate.
 
 ## Skills
 

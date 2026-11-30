@@ -69,9 +69,9 @@ every other doc in this repo.
   `cvss`) for agents. A convention, guardrail, or workflow changed on either
   side must be mirrored on the other in the same change.
 - A new page under `priv/pages/` needs a `.md.license` sidecar and entries in
-  four places, none automatic: the `router.ex` page list, `static_pages` in
-  `sitemap_controller.ex`, the nav/footer in `layouts.ex`, and the rendering
-  list in `site_pages_test.exs`.
+  five places, none automatic: the `page` list in `Varsel.Content`, the
+  `router.ex` page list, `static_pages` in `sitemap_controller.ex`, the
+  nav/footer in `layouts.ex`, and the rendering list in `site_pages_test.exs`.
 
 ### Editing THREAT_MODEL.md
 
@@ -86,7 +86,7 @@ are where input *content* reaches a sensitive sink"). If it does, add nothing.
   host side effect, not even `REFRESH MATERIALIZED VIEW`.
 - §6a "outputs and expected sinks" means sinks where output shape or safety
   matters to the receiver (HTML/XML, leaky URLs). An API response *schema*
-  change is API documentation (`priv/pages/api-access.md`), not a sink.
+  change is API documentation (`priv/pages/guide-api-access.md`), not a sink.
 - §11a known-non-findings earn a place only by correcting a **misreading**. A
   static query with no caller input is not misread, so it gets no entry. Never
   put a false claim in an entry header even to rebut it.

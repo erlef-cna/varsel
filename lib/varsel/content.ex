@@ -14,15 +14,16 @@ defmodule Varsel.Content do
 
   use Varsel.Content.Compiler
 
-  page "api-access.md"
   page "common-weaknesses.md"
   page "contact.md"
   page "coordinator-process.md"
   page "cve-criteria.md"
   page "data-licensing.md"
+  page "data-sources.md"
   page "guide.md"
   page "guide-affected-versions.md"
   page "guide-ai-tooling.md"
+  page "guide-api-access.md"
   page "guide-filing-a-case.md"
   page "guide-github-advisories.md"
   page "guide-record-conventions.md"

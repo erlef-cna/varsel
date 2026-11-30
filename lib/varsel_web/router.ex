@@ -126,7 +126,6 @@ defmodule VarselWeb.Router do
           {"/cve-criteria", "cve-criteria"},
           {"/security-policy", "security-policy"},
           {"/data-licensing", "data-licensing"},
-          {"/api-access", "api-access"},
           {"/coordinator-process", "coordinator-process"},
           {"/maintainer-process", "maintainer-process"},
           {"/privacy-policy", "privacy-policy"},
@@ -136,6 +135,13 @@ defmodule VarselWeb.Router do
       get "#{path}.html", PageController, :legacy_redirect, assigns: %{to: path}
     end
 
+    # API Access moved into the guide.
+    get "/api-access", PageController, :legacy_redirect, assigns: %{to: "/guide/api-access"}
+    get "/api-access.html", PageController, :legacy_redirect, assigns: %{to: "/guide/api-access"}
+
+    # Newer than the Jekyll site, so no legacy redirect.
+    get "/data-sources", PageController, :page, assigns: %{page_id: "data-sources"}
+
     # The Varsel guide postdates the Jekyll site, so no legacy redirects.
     for {path, page_id} <- [
           {"/guide", "guide"},
@@ -144,6 +150,7 @@ defmodule VarselWeb.Router do
           {"/guide/affected-versions", "guide-affected-versions"},
           {"/guide/record-conventions", "guide-record-conventions"},
           {"/guide/ai-tooling", "guide-ai-tooling"},
+          {"/guide/api-access", "guide-api-access"},
           {"/guide/github-advisories", "guide-github-advisories"}
         ] do
       get path, PageController, :page, assigns: %{page_id: page_id}

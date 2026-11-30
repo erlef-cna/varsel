@@ -1,17 +1,21 @@
 %{
   title: "API Access",
-  description: "Machine access to the CNA data and tooling via GraphQL and MCP, authenticated with OAuth 2.1 or a personal API token"
+  description: "Authenticated access to the CNA's workflow via GraphQL and MCP, with OAuth 2.1 or a personal API token"
 }
 ---
+
+The GraphQL and MCP APIs let you work with the CNA from your own tooling: report
+vulnerabilities, work on cases, and run the CVE lifecycle steps your role allows.
+Both need an account.
+
+To read the published CVE and OSV records, use the public JSON endpoints, which
+need no account. See [Data Sources](/data-sources).
 
 ## GraphQL
 
 The GraphQL API is served at `/gql` and requires authentication: every
-request must carry a bearer token. It exposes the published CVE data plus
-the CVE lifecycle, case, and user-management operations your role allows. The
-published data alone is also available without authentication as plain JSON
-under [`/cves/index.json`](/cves/index.json) and
-[`/osv/all.json`](/osv/all.json).
+request must carry a bearer token. It exposes the reporting, case, CVE
+lifecycle and user-management operations your role allows.
 
 ```bash
 curl -X POST %BASE_URL%/gql \
@@ -23,8 +27,8 @@ curl -X POST %BASE_URL%/gql \
 ## MCP
 
 The [Model Context Protocol](https://modelcontextprotocol.io) server at
-`/mcp` exposes the same data and lifecycle operations as tools for AI agents
-such as Claude Code. A typical client configuration:
+`/mcp` exposes the same operations as tools for AI agents such as Claude
+Code. A typical client configuration:
 
 ```json
 {

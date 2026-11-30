@@ -54,7 +54,7 @@ in Sweden.
 
 Both API surfaces authenticate with OAuth 2.1 access tokens or personal API
 keys (managed at `/settings/tokens`); see
-[cna.erlef.org/api-access](https://cna.erlef.org/api-access).
+[cna.erlef.org/guide/api-access](https://cna.erlef.org/guide/api-access).
 
 ## Agent skills
 

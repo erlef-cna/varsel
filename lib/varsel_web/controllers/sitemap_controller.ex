@@ -119,10 +119,11 @@ defmodule VarselWeb.SitemapController do
       ~p"/guide/affected-versions",
       ~p"/guide/record-conventions",
       ~p"/guide/ai-tooling",
+      ~p"/guide/api-access",
       ~p"/guide/github-advisories",
       ~p"/security-policy",
       ~p"/data-licensing",
-      ~p"/api-access",
+      ~p"/data-sources",
       ~p"/contact",
       ~p"/privacy-policy",
       ~p"/terms-and-conditions"

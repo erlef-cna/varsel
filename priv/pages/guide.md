@@ -47,6 +47,7 @@ details, just a link back here.
   descriptions, CVSS, CWE/CAPEC, credits, and references.
 - [AI Tooling](/guide/ai-tooling) — the MCP server and the Claude Code
   skills that do the legwork.
+- [API Access](/guide/api-access) — connecting your own tooling over GraphQL
+  and MCP, and authenticating it.
 
-Everything here is also reachable over GraphQL and MCP; see
-[API Access](/api-access).
+Everything here is also reachable over GraphQL and MCP.

@@ -27,7 +27,7 @@ to pursue anything unlawful.
 Vulnerability coordination depends on discretion. If you are given access to a
 case, treat what you learn there as confidential until it is published.
 
-Automated access is available through our [API](/api-access) at a reasonable
+Automated access is available through our [API](/guide/api-access) at a reasonable
 volume. Do not scrape, overload, or attempt to reach cases or reports that are
 not yours.
 
