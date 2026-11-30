@@ -121,7 +121,7 @@ defmodule Varsel.Cases.GitHubAdvisory.Diff do
   end
 
   def pullable?(%{field: :weaknesses, ours: ours, theirs: theirs}),
-    do: not MapSet.subset?(MapSet.new(theirs), MapSet.new(ours))
+    do: not MapSet.equal?(MapSet.new(ours), MapSet.new(theirs))
 
   def pullable?(%{theirs: theirs}), do: not is_nil(theirs)
 
@@ -141,7 +141,7 @@ defmodule Varsel.Cases.GitHubAdvisory.Diff do
   end
 
   def pushable?(%{field: :weaknesses, ours: ours, theirs: theirs}),
-    do: not MapSet.subset?(MapSet.new(ours), MapSet.new(theirs || []))
+    do: not MapSet.equal?(MapSet.new(ours), MapSet.new(theirs || []))
 
   def pushable?(%{ours: ours}), do: not is_nil(ours)
 

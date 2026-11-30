@@ -10,9 +10,10 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.Pull do
   A scalar (title, a description section, CVSS) replaces the case's value.
   A description section writes its case attribute
   (`Varsel.Cases.GitHubAdvisory.Sections`). The CVSS vector is the case's
-  GENERAL score. A set (CWEs, credits,
-  affected packages) gains what the advisory has and the case lacks, and
-  loses nothing. Taking something away is a person's call on the workspace.
+  GENERAL score. The advisory's CWEs overwrite the case's. A CWE the local
+  catalog does not know is skipped. Credits and affected packages gain what
+  the advisory has and the case lacks, and lose nothing. Taking those away is
+  a person's call on the workspace.
   An affected package is matched the way the diff matches it and arrives
   with its channels and no boundaries (`Varsel.Cases.GitHubAdvisory.Apply`).
   The first write refused takes the whole pull down with it.
@@ -79,13 +80,17 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.Pull do
   end
 
   defp pull_set(:weaknesses, children, case_record, opts) do
-    present = MapSet.new(case_record.weaknesses, & &1.cwe_id)
+    wanted = MapSet.new(children.weaknesses, & &1.cwe_id)
+    {kept, dropped} = Enum.split_with(case_record.weaknesses, &MapSet.member?(wanted, &1.cwe_id))
+    present = MapSet.new(kept, & &1.cwe_id)
 
-    children.weaknesses
-    |> Enum.reject(&MapSet.member?(present, &1.cwe_id))
-    |> Apply.known_weaknesses()
-    |> after_existing(case_record.weaknesses)
-    |> Apply.each(&Apply.add_weakness(&1, case_record.id, opts))
+    with :ok <- Apply.each(dropped, &remove_weakness(&1, opts)) do
+      children.weaknesses
+      |> Enum.reject(&MapSet.member?(present, &1.cwe_id))
+      |> Apply.known_weaknesses()
+      |> after_existing(kept)
+      |> Apply.each(&Apply.add_weakness(&1, case_record.id, opts))
+    end
   end
 
   defp pull_set(:credits, children, case_record, opts) do
@@ -119,12 +124,21 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.Pull do
     end
   end
 
+  defp remove_weakness(weakness, opts) do
+    case Cases.remove_case_weakness(weakness, opts) do
+      :ok -> {:ok, weakness}
+      {:error, error} -> {:error, error}
+    end
+  end
+
   defp ok({:ok, _metric}), do: :ok
   defp ok({:error, error}), do: {:error, error}
 
   defp after_existing(rows, existing) do
+    first = existing |> Enum.map(&(&1.position + 1)) |> Enum.max(fn -> 0 end)
+
     rows
-    |> Enum.with_index(length(existing))
+    |> Enum.with_index(first)
     |> Enum.map(fn {row, position} -> %{row | position: position} end)
   end
 end

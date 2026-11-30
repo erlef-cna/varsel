@@ -288,7 +288,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
       assert {general_id, scenario_id} == {general.id, scenario.id}
     end
 
-    test "sets gain what the case lacks and lose nothing", %{
+    test "CWEs become the advisory's set, credits gain what the case lacks and lose nothing", %{
       poc: poc,
       case: case_record,
       link: link,
@@ -305,8 +305,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
 
       reloaded = reload(case_record, poc)
 
-      assert reloaded.weaknesses |> Enum.map(&{&1.cwe_id, &1.position}) |> Enum.sort() ==
-               [{79, 0}, {113, 1}]
+      assert Enum.map(reloaded.weaknesses, & &1.cwe_id) == [113]
 
       assert Enum.map(reloaded.credits, &{&1.name, &1.credit_types, &1.user_id}) == [
                {"alice name", [:finder], alice.id},
