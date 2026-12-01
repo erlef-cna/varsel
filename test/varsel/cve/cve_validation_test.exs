@@ -191,6 +191,161 @@ defmodule Varsel.CVE.CveValidationTest do
     assert Enum.any?(errors, &(&1.source == :cvelint and &1.code == "E004"))
   end
 
+  describe "EEF program notation" do
+    defp with_program(files, modules, routines) do
+      update_in(@valid_cve_json, ["containers", "cna", "affected", Access.at(0)], fn affected ->
+        Map.merge(affected, %{
+          "programFiles" => files,
+          "modules" => modules,
+          "programRoutines" => Enum.map(routines, &%{"name" => &1})
+        })
+      end)
+    end
+
+    defp eef_findings(record) do
+      record
+      |> CVE.validate_cve_record_eef!()
+      |> Map.fetch!(:errors)
+      |> Enum.map(&{&1.code, &1.path})
+    end
+
+    test "accepts Elixir, Erlang and Rust names in the notation of their files" do
+      assert [] =
+               eef_findings(
+                 with_program(
+                   ["lib/foo/parser.ex"],
+                   ["'Elixir.Foo.Parser'"],
+                   ["'Elixir.Foo.Parser':parse/2", "'Elixir.Foo.Parser':parse!/1"]
+                 )
+               )
+
+      assert [] =
+               eef_findings(
+                 with_program(
+                   ["lib/ssh/src/ssh_sftpd.erl"],
+                   ["ssh_sftpd"],
+                   ["ssh_sftpd:handle_op/4"]
+                 )
+               )
+
+      assert [] =
+               eef_findings(
+                 with_program(
+                   ["compiler-core/src/config.rs", "compiler-core/src/manifest.rs"],
+                   ["compiler-core"],
+                   [
+                     "compiler_core::config::dependencies_map::deserialize",
+                     "compiler_core::config::package_name::deserialize"
+                   ]
+                 )
+               )
+    end
+
+    test "accepts each name of a mixed entry in the notation of one of its languages" do
+      assert [] =
+               eef_findings(
+                 with_program(
+                   ["native/comrak_nif/src/types/document.rs", "lib/mdex.ex"],
+                   ["comrak_nif", "'Elixir.MDEx'"],
+                   [
+                     "comrak_nif::types::document::ex_document_to_comrak_ast",
+                     "'Elixir.MDEx':to_html/1"
+                   ]
+                 )
+               )
+    end
+
+    test "accepts the NIF wrapper in the entry of a Rust file" do
+      assert [] =
+               eef_findings(
+                 with_program(
+                   ["native/comrak_nif/src/lumis_adapter.rs"],
+                   ["'Elixir.MDEx'", "comrak_nif"],
+                   [
+                     "comrak_nif::lumis_adapter::LumisAdapter::write_highlighted",
+                     "'Elixir.MDEx':to_html/2"
+                   ]
+                 )
+               )
+    end
+
+    test "flags an unquoted Elixir module" do
+      assert [
+               {"EEF007", "containers.cna.affected[0].modules[0]"},
+               {"EEF009", "containers.cna.affected[0].programRoutines[0].name"}
+             ] =
+               eef_findings(
+                 with_program(
+                   ["lib/foo/parser.ex"],
+                   ["Elixir.Foo.Parser"],
+                   ["'Elixir.Foo.Parser':parse/2"]
+                 )
+               )
+    end
+
+    test "flags names outside the notation of the entry's languages" do
+      assert [
+               {"EEF007", "containers.cna.affected[0].modules[0]"},
+               {"EEF008", "containers.cna.affected[0].programRoutines[0].name"},
+               {"EEF008", "containers.cna.affected[0].programRoutines[1].name"}
+             ] =
+               eef_findings(
+                 with_program(
+                   ["src/lib.rs"],
+                   ["Foo.Bar"],
+                   ["Foo.bar/1", "bar"]
+                 )
+               )
+
+      assert [{"EEF008", "containers.cna.affected[0].programRoutines[0].name"}] =
+               eef_findings(with_program(["src/foo.erl"], ["foo"], ["Foo.bar/1"]))
+    end
+
+    test "flags a routine whose module is not in modules" do
+      assert [{"EEF009", "containers.cna.affected[0].programRoutines[1].name"}] =
+               eef_findings(
+                 with_program(
+                   ["src/foo.erl", "src/bar.hrl"],
+                   ["foo"],
+                   ["foo:run/0", "bar:run/0"]
+                 )
+               )
+
+      assert [{"EEF009", "containers.cna.affected[0].programRoutines[0].name"}] =
+               eef_findings(
+                 with_program(["src/tokenizer.rs"], ["html5ever::tokenizer"], [
+                   "CharRef::do_named"
+                 ])
+               )
+    end
+
+    test "matches quoted and unquoted spellings of the same Erlang atom" do
+      assert [] = eef_findings(with_program(["src/foo.erl"], ["foo"], ["'foo':run/0"]))
+    end
+
+    test "skips the notation check when an entry has a file in another language" do
+      assert [] =
+               eef_findings(
+                 with_program(
+                   ["erts/emulator/beam/external.c", "erts/preloaded/src/erlang.erl"],
+                   ["erlang", "external"],
+                   ["erlang:binary_to_term/1", "dec_term"]
+                 )
+               )
+
+      assert [{"EEF009", "containers.cna.affected[0].programRoutines[0].name"}] =
+               eef_findings(
+                 with_program(
+                   ["erts/emulator/beam/external.c", "erts/preloaded/src/erlang.erl"],
+                   ["external"],
+                   ["erlang:binary_to_term/1"]
+                 )
+               )
+
+      assert [] = eef_findings(with_program(["src/epmd_srv.c"], ["epmd_srv"], ["do_accept"]))
+    end
+  end
+
   test "missing hex packages are reported" do
     invalid =
       put_in(
