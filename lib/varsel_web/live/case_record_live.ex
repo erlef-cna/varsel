@@ -565,7 +565,7 @@ defmodule VarselWeb.CaseRecordLive do
   # code we don't map (or that has no code) renders without a link.
   @section_by_code [
                      {"references", ~w(E001 E002 E010 E017)},
-                     {"affected", ~w(E006 E007 E008 E009 E011 E013 E014 HEX001)},
+                     {"affected", ~w(E006 E007 E008 E009 E011 E013 E014 HEX001 EEF007 EEF008 EEF009)},
                      {"summary", ~w(E003 E004 E016 E019 E020 EEF001)},
                      {"severity", ~w(E005 E018 EEF002)},
                      {"weaknesses", ~w(EEF004)},

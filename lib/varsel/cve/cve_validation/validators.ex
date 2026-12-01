@@ -14,6 +14,7 @@ defmodule Varsel.CVE.CveValidation.Validators do
   alias Varsel.CVE.Cvelint
   alias Varsel.CVE.CveSchema
   alias Varsel.CVE.CveValidation.Error
+  alias Varsel.CVE.CveValidation.ProgramNotation
   alias Varsel.CVE.CveValidation.Result
   alias Varsel.HexPm
 
@@ -111,7 +112,16 @@ defmodule Varsel.CVE.CveValidation.Validators do
           error(:eef, "EEF005", "no CAPEC attack pattern recorded", "containers.cna.impacts")
         ]
 
-    title_error ++ cvss_error ++ cve_id_error ++ cwe_error ++ capec_error ++ semver_errors(cna)
+    title_error ++
+      cvss_error ++
+      cve_id_error ++
+      cwe_error ++ capec_error ++ semver_errors(cna) ++ program_notation_errors(cna)
+  end
+
+  defp program_notation_errors(cna) do
+    cna
+    |> ProgramNotation.findings()
+    |> Enum.map(fn {code, message, path} -> error(:eef, code, message, path) end)
   end
 
   # "semver"-typed version boundaries must parse as SemVer, or be one of the
