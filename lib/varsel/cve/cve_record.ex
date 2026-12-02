@@ -1072,12 +1072,21 @@ defmodule Varsel.CVE.CveRecord do
 
     # Pool population: :reserve and :import are the nested creates the sync
     # generic actions run. They are authorized for a POC (a POC-triggered sync
-    # from the console) or the scheduler (the AshOban bypass above). The Oban
-    # worker actions :publish, :push_update and :mark_rejected are never invoked
-    # directly by a user — only via request_publish/close/reject enqueuing their
-    # jobs — so they stay covered by the AshObanInteraction bypass alone.
+    # from the console) or the scheduler (the AshOban bypass above).
     policy action([:reserve, :import]) do
       authorize_if actor_attribute_equals(:role, :poc)
+    end
+
+    # Stamped by `Varsel.CVE.CveRecord.PoolRow`, which the pool sync runs for
+    # the IDs MITRE rejected.
+    policy action(:mark_rejected) do
+      forbid_unless context_equals([:private, :sync_reserved_from_mitre?], true)
+      authorize_if actor_attribute_equals(:role, :poc)
+    end
+
+    # :publish and :push_update run only through the AshOban bypass above.
+    policy action([:publish, :push_update]) do
+      forbid_if always()
     end
   end
 

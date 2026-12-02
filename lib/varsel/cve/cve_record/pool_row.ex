@@ -11,11 +11,15 @@ defmodule Varsel.CVE.CveRecord.PoolRow do
 
   require Ash.Query
 
+  @stamp %{private: %{sync_reserved_from_mitre?: true}}
+
   @doc """
   Marks the pool row for `cve_id` rejected. Published records are left intact.
   """
   @spec reject(String.t(), String.t(), keyword()) :: :ok
   def reject(cve_id, reason, opts) do
+    opts = Keyword.update(opts, :context, @stamp, &Ash.Helpers.deep_merge_maps(&1, @stamp))
+
     CveRecord
     |> Ash.Query.filter(cve_id == ^cve_id and state in [:reserved, :withheld])
     |> Varsel.CVE.mark_cve_record_rejected!(

@@ -5,9 +5,11 @@
 defmodule Varsel.CVE.CveRecordPolicyTest do
   use Varsel.DataCase, async: false
 
+  alias Ash.Error.Forbidden
   alias Varsel.Accounts.User
   alias Varsel.CVE
   alias Varsel.CVE.CveRecord
+  alias Varsel.CVE.MitreCveApi
 
   @year Date.utc_today().year
 
@@ -242,6 +244,87 @@ defmodule Varsel.CVE.CveRecordPolicyTest do
 
       refute Ash.can?({reserved, :assign}, nil)
       refute Ash.can?({published, :update}, nil)
+    end
+  end
+
+  describe "the worker actions" do
+    test "nobody publishes or pushes an update directly" do
+      {poc, supporter} = actors()
+      user = register_user("no_role")
+      record = published_record("CVE-#{@year}-0016")
+
+      for actor <- [nil, user, supporter, poc] do
+        refute CVE.can_publish_cve_record?(actor, record)
+        refute CVE.can_push_cve_record_update?(actor, record)
+
+        assert {:error, %Forbidden{}} = CVE.publish_cve_record(record, actor: actor)
+        assert {:error, %Forbidden{}} = CVE.push_cve_record_update(record, actor: actor)
+      end
+    end
+  end
+
+  describe "the pool sync" do
+    test "a POC-triggered sync rejects an ID that MITRE rejected" do
+      {poc, _supporter} = actors()
+      reserved_record("CVE-#{@year}-8001")
+
+      Req.Test.stub(MitreCveApi, fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
+
+        case {conn.method, conn.query_params["state"], conn.query_params["page"]} do
+          {"GET", "RESERVED", _page} ->
+            Req.Test.json(conn, %{"cve_ids" => []})
+
+          {"GET", "REJECTED", "1"} ->
+            Req.Test.json(conn, %{"cve_ids" => [%{"cve_id" => "CVE-#{@year}-8001"}]})
+
+          {"GET", "REJECTED", _page} ->
+            Req.Test.json(conn, %{"cve_ids" => []})
+        end
+      end)
+
+      CVE.sync_reserved_cves_from_mitre!(%{}, actor: poc)
+
+      assert [%{state: :rejected}] = Ash.read!(CveRecord, authorize?: false)
+    end
+
+    test "the scheduled sync rejects an ID that MITRE rejected" do
+      reserved_record("CVE-#{@year}-8002")
+
+      Req.Test.stub(MitreCveApi, fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
+
+        case {conn.method, conn.query_params["state"], conn.query_params["page"]} do
+          {"GET", "RESERVED", _page} ->
+            Req.Test.json(conn, %{"cve_ids" => []})
+
+          {"GET", "REJECTED", "1"} ->
+            Req.Test.json(conn, %{"cve_ids" => [%{"cve_id" => "CVE-#{@year}-8002"}]})
+
+          {"GET", "REJECTED", _page} ->
+            Req.Test.json(conn, %{"cve_ids" => []})
+        end
+      end)
+
+      Oban.insert!(CveRecord.SyncReservedFromMitreWorker.new(%{}))
+
+      assert %{success: 1, failure: 0} = Oban.drain_queue(queue: :cve_pool)
+      assert [%{state: :rejected}] = Ash.read!(CveRecord, authorize?: false)
+    end
+
+    test "nobody marks a record rejected directly" do
+      {poc, supporter} = actors()
+      user = register_user("no_role")
+      record = reserved_record("CVE-#{@year}-8003")
+
+      for actor <- [nil, user, supporter, poc] do
+        refute CVE.can_mark_cve_record_rejected?(actor, record, %{rejection_reason: "x"})
+
+        assert {:error, %Forbidden{}} =
+                 CVE.mark_cve_record_rejected(record, %{rejection_reason: "x"}, actor: actor)
+      end
+
+      assert [%{state: :reserved}] = Ash.read!(CveRecord, authorize?: false)
     end
   end
 
