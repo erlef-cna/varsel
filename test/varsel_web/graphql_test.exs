@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Erlang Ecosystem Foundation
 #
 # SPDX-License-Identifier: Apache-2.0
-
 defmodule VarselWeb.GraphqlTest do
   use VarselWeb.ConnCase, async: true
 
   import Varsel.Fixtures
 
   alias AshAuthentication.Oauth2Server.Jwt
+  alias Plug.Conn.Unfetched
   alias Varsel.CVE.CveRecord
 
   @year Date.utc_today().year
@@ -33,6 +33,53 @@ defmodule VarselWeb.GraphqlTest do
       )
 
     put_req_header(conn, "authorization", "Bearer " <> token)
+  end
+
+  describe "a multipart body" do
+    @boundary "varsel-test-boundary"
+
+    defp multipart_post(conn, path) do
+      body =
+        Enum.join(
+          [
+            "--#{@boundary}",
+            ~s(content-disposition: form-data; name="query"),
+            "",
+            "{ __typename }",
+            "--#{@boundary}",
+            ~s(content-disposition: form-data; name="upload"; filename="payload.txt"),
+            "content-type: text/plain",
+            "",
+            "file content",
+            "--#{@boundary}--",
+            ""
+          ],
+          "\r\n"
+        )
+
+      conn
+      |> put_req_header("content-type", "multipart/form-data; boundary=#{@boundary}")
+      |> post(path, body)
+    end
+
+    test "is not parsed, so an anonymous request stores no file", %{conn: conn} do
+      conn = multipart_post(conn, "/gql")
+
+      assert %Unfetched{aspect: :body_params} = conn.body_params
+      assert conn.params == %{}
+      assert response(conn, 401)
+    end
+
+    test "carries no query for a signed-in caller", %{conn: conn} do
+      conn = conn |> with_api_key(register_user("gql_multipart", :poc)) |> multipart_post("/gql")
+
+      assert %Unfetched{aspect: :body_params} = conn.body_params
+      assert conn.params == %{}
+
+      # Absinthe reads the raw body as the document.
+      assert %{"errors" => [%{"message" => message}]} = json_response(conn, 200)
+      assert message =~ "Parsing failed"
+    end
   end
 
   describe "anonymous requests" do

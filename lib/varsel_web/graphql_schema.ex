@@ -16,8 +16,6 @@ defmodule VarselWeb.GraphqlSchema do
       Varsel.Predisclosure
     ]
 
-  import_types Absinthe.Plug.Types
-
   scalar :duration, description: "An ISO 8601 duration, e.g. P30D or PT12H." do
     serialize &Duration.to_iso8601/1
     parse &parse_duration/1
