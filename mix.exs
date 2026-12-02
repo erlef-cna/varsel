@@ -82,7 +82,7 @@ defmodule Varsel.MixProject do
       # dependency satisfies none of them.
       {:ash_authentication,
        github: "maennchen/ash_authentication", ref: "39c18fc44422b71f66f774ebe64925ef190e0e87", override: true},
-      {:ash_authentication_oauth2_server, "~> 0.4.0"},
+      {:ash_authentication_oauth2_server, "~> 0.5.0"},
       {:ash_authentication_phoenix, "~> 3.0-rc"},
       {:ash_cloak, "~> 0.4"},
       {:ash_credo, "~> 0.17", only: [:dev, :test], runtime: false},

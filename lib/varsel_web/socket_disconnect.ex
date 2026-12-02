@@ -25,6 +25,13 @@ defmodule VarselWeb.SocketDisconnect do
   def api_key_topic(api_key_id), do: "api_keys:#{api_key_id}"
 
   @doc """
+  The topic naming an OAuth refresh-token chain, for revocation disconnects.
+  An access token names its chain in the `chain_id` claim.
+  """
+  @spec oauth_chain_topic(String.t()) :: String.t()
+  def oauth_chain_topic(chain_id), do: "oauth_chains:#{chain_id}"
+
+  @doc """
   Closes every socket authenticated by `topic`.
   """
   @spec broadcast(String.t()) :: :ok

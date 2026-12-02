@@ -5,7 +5,8 @@
 defmodule Varsel.Accounts.Notifiers.DisconnectSockets do
   @moduledoc """
   Closes open sockets when the authority behind them is withdrawn: an API key
-  deleted, a role changed, an account deleted.
+  deleted, an OAuth refresh-token chain revoked, a role changed, an account
+  deleted.
 
   Sockets resolve their actor once and keep it, so the change has to be pushed
   to the connection (`VarselWeb.SocketDisconnect`).
@@ -25,6 +26,13 @@ defmodule Varsel.Accounts.Notifiers.DisconnectSockets do
   @impl Ash.Notifier
   def notify(%Notification{resource: Varsel.Accounts.ApiKey, data: api_key}) do
     SocketDisconnect.broadcast(SocketDisconnect.api_key_topic(api_key.id))
+
+    :ok
+  end
+
+  # A revocation sends one notification for each row of the chain.
+  def notify(%Notification{resource: Varsel.Accounts.OauthRefreshToken, action: %{name: :revoke}, data: refresh_token}) do
+    SocketDisconnect.broadcast(SocketDisconnect.oauth_chain_topic(refresh_token.chain_id))
 
     :ok
   end

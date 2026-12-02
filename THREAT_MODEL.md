@@ -1387,8 +1387,13 @@ number.
     same pair issues a code with no consent screen.
   - A user sees the clients that hold access for them on the account page,
     and revokes one there. That ends its refresh tokens, its consent and its
-    pending codes for that user alone. An access token already issued works
-    until it expires.
+    pending codes for that user alone. `/gql`, `/mcp` and `/ws/gql` refuse an
+    access token whose refresh-token chain is revoked, so the revoke takes
+    effect on the client's next request, and it closes the GraphQL sockets
+    that the chain opened. The same holds for a revoke at `/oauth/revoke` and
+    for refresh-token reuse detection. An access token with no chain works
+    until it expires: a client registered without the refresh grant gets
+    such tokens.
   - An access token lives 1 hour and a refresh token 30 days. The token never
     exceeds the user's current role (`P-OAUTH-AUD`).
 

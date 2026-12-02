@@ -98,6 +98,7 @@ defmodule Varsel.Accounts do
 
     resource Varsel.Accounts.OauthRefreshToken do
       define :revoke_oauth_refresh_token, action: :revoke
+      define :live_oauth_refresh_chain, action: :live_chain, args: [:chain_id]
     end
 
     resource Varsel.Accounts.OauthConsent do
