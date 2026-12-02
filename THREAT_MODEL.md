@@ -512,32 +512,47 @@ claims:
   Cloak/AES-GCM vault (`CLOAK_KEY`, `runtime.exs`, `user_identity.ex`).
   `HEX_SIGNING_KEY` is the private key that signs Varsel's
   own requests to hex.pm and is held by the environment only
-  (`service_token.ex`). `GITHUB_APP_PRIVATE_KEY` is the GitHub App's
-  private key. It is held by the environment only and signs the App's JWT.
-  The installation tokens that the JWT mints are stored on their
-  installation's row, encrypted with the same Cloak vault. A POC, the home
-  organization's public-read path and the advisory comment poll may get one.
-  A POC's repository request uses its repository's token (§6). An
-  installation token is minted without narrowing, so it covers every
-  repository of its installation with all the App's permissions. The
-  public-read path uses the home organization's token for the global advisory
-  database, handle lookups and the OTP versions table. The installation sync
-  uses a token to list its installation's repositories. The comment poll
-  reads the discussion of a linked advisory with its repository's token, on a
-  schedule with no person asking (`app.ex`, `installation.ex`,
-  `credentials.ex`, `sync_comments.ex`). A user's GitHub
-  token is the one their sign-in stored. It is a GitHub App user token, so it
-  reaches only what both the person and the App can reach. It expires after
-  eight hours, and the refresh token stored with it renews it before use. It is
-  used only as that person, on a repository only when their login reaches the
-  App's installation there, for advisory reads and writes, for listing an
-  organization's owners and team members, and for listing the App's
-  installations that the person reaches and the repositories of each that
-  the person can access. That listing runs as an Oban job
-  after each GitHub sign-in and again once the last one is an hour old, so
-  the job also renews the token while the person is away (`user_token.ex`,
-  `refresh_access_token.ex`, `advisories.ex`, `organizations.ex`,
-  `sync_github_installations.ex`).
+  (`service_token.ex`). The GitHub credentials follow below.
+
+**GitHub credentials.** A GitHub API request carries one of three credentials
+(`credentials.ex`):
+
+- **The App's JWT**, signed with `GITHUB_APP_PRIVATE_KEY`, which the
+  environment holds. It lists the App's installations and mints installation
+  tokens (`app.ex`).
+- **An installation token**, stored on its installation's row and encrypted
+  with the Cloak vault. It is minted without narrowing, so it covers every
+  repository of its installation with all the App's permissions. A POC, the
+  public-read path and the advisory comment poll may get one. The home
+  organization's token serves the global advisory database, handle lookups
+  and the OTP versions table. An installation's token lists its
+  repositories. The comment poll reads the discussion of a linked advisory
+  with its repository's token, on a schedule with no person asking
+  (`installation.ex`, `sync_comments.ex`).
+- **A person's App user token**, stored at their GitHub sign-in and encrypted
+  with the same vault. It reaches only what both the person and the App can
+  reach. It expires after eight hours, and the refresh token stored with it
+  renews it before use. It is used only as that person: for advisory reads
+  and writes, for listing an organization's owners and team members, and for
+  listing the App's installations that the person reaches and the
+  repositories of each that the person can access. That listing runs as an
+  Oban job after each GitHub sign-in and again once the last one is an hour
+  old, so the job also renews the token while the person is away
+  (`user_token.ex`, `refresh_access_token.ex`, `advisories.ex`,
+  `organizations.ex`, `sync_github_installations.ex`).
+
+**The caller-first rule.** A request on a repository uses the caller's own
+token, and only when the caller's login reaches the App's installation on
+that repository. GitHub then attributes the request to the caller and decides
+whether they may make it. For a POC only, the request goes with that
+installation's token in four cases: the POC has no GitHub identity, their
+login does not reach the installation, their own token does not renew, or
+GitHub answers their request with 404 or 403. GitHub attributes such a write
+to the App. Which installation covers a repository, and which logins reach
+it, come from the synced rows, so a request finds them without asking GitHub.
+
+With the App configured nothing goes to GitHub anonymously. Without it, handle
+lookups and the OTP versions table do.
 
 **What the app does to its host (side-effect inventory):**
 
@@ -551,18 +566,8 @@ claims:
   the SMTP relay,
   **to the public https URL an anonymous caller hands `/oauth/authorize` as
   a CIMD `client_id`** (see §6), and — critically — **to the public https
-  host a case's `repo_url` names** during derivation (see §6). A GitHub API
-  request carries one of three credentials. The App's JWT lists its
-  installations and mints installation tokens. An installation token is
-  that of the home organization for the global advisory database, handle
-  lookups and the OTP versions table, that of a repository for a POC (§6),
-  or that of an installation to list the repositories it covers. A person's
-  own App user token carries everything else, including the listing of the
-  installations and repositories it reaches. Which installation covers a
-  repository, and which logins reach it, come from the synced rows, so a
-  request finds them without asking GitHub. With the App configured nothing goes
-  anonymously. Without it, handle lookups and the OTP versions table do
-  (`credentials.ex`).
+  host a case's `repo_url` names** during derivation (see §6). Each GitHub
+  request carries one of the credentials above.
 - **Spawns a subprocess** — yes: the `cvelint` binary, run directly with a
   fixed argument list and fed the CVE JSON on its stdin (`cvelint.ex`).
 - **Sends email** — yes, to any user's `notification_email` via SMTP, gated by
@@ -630,8 +635,8 @@ from controlling only its size.
 | `Case.grant_access` / `CaseInvite.invite` | `email` | data | **Yes — POC / assigned supporter only** | One outbound invite email to that address, accepted only when the handle's provider lists no address for the account and refused when it lists a different one. One email per address per case (`resolve_contact.ex`) |
 | `AffectedPackage` create/update | `repo_url` | resource name | **Yes — POC / assigned supporter only**; constrained to `https://` and to a host that resolves to a public address | `Exgit.clone(repo_url)` → outbound https git egress to a public host (§4, §9) |
 | `AffectedPackage` create/update | the repository *contents* at that `repo_url` | data + size | **Yes — whoever runs that host**, who need not hold a role here (§7) | Commit graph fetched and walked in memory, bounded per derivation (§8); parsed by `exgit` (§6b). The repository's release tags decide the affected versions that the case renders into the published CVE and OSV record (`reachability.ex`) |
-| `Case.report_to_github` | `owner`, `repo`, `description` | resource name + data | **Yes — POC / assigned supporter only**, on an unlinked case in `:draft` or `:review`, decided before the write (`case.ex`) | `owner` and `repo` become path segments of one `api.github.com` read and one write, encoded; the host is fixed. The read asks whether the caller administers the repository. The write then carries the description and the case's content to that repository's maintainers as a private vulnerability report, or opens a draft advisory there when the caller administers it. Both are made with the caller's own GitHub token, and only when the caller's login reaches the App's installation on the repository, as the synced rows record it. A POC with no GitHub identity, a POC whose login does not reach it, a POC whose own token does not renew, and a POC whose request GitHub answers with 404 or 403 open a draft advisory directly with the App's installation token on that repository (`report_to_github.ex`, `credentials.ex`, `repositories.ex`, `advisories.ex`) |
-| `Case.open_from_github_advisory` / `Case.submit_from_github_advisory` / `GitHubAdvisoryLink.link` | `advisory_url` | resource name | **Yes — POC / supporter** (open), **any authenticated user** (submit), or **POC / assigned supporter** (link) (`case.ex`, `github_advisory_link.ex`) | A submission takes only a repository advisory and writes only its title onto the case. A role-less caller has no credential but their own token, so a submission reads only what their own GitHub login sees on a repository the App's installation reaches them on (`advisory_url.ex`). Parsed into the owner, repository and GHSA id of one `api.github.com` read, path-encoded; the host is fixed. A repository advisory is read with the caller's own GitHub token when their login reaches the App's installation on the repository. A POC with no GitHub identity, a POC whose login does not reach it, a POC whose own token does not renew, and a POC whose read GitHub answers with 404 or 403 read it with that installation's token. A global database entry is read with the home organization's installation token (`credentials.ex`). The answer is stored whole on the link and compared as data (`fetch.ex`, `advisories.ex`, `store_advisory.ex`). Opening a case from it writes the advisory's prose into the case markdown, which renders through the sanitizing sinks of §6a like prose imported from a CVE record, and its logins into credit handles confirmed at GitHub like hand-entered ones (`import.ex`, `resolve_credited_user.ex`) |
+| `Case.report_to_github` | `owner`, `repo`, `description` | resource name + data | **Yes — POC / assigned supporter only**, on an unlinked case in `:draft` or `:review`, decided before the write (`case.ex`) | `owner` and `repo` become path segments of one `api.github.com` read and one write, encoded; the host is fixed. The read asks whether the caller administers the repository. The write then carries the description and the case's content to that repository's maintainers as a private vulnerability report, or opens a draft advisory there when the caller administers it. Both follow the caller-first rule (§5). A POC's fallback opens a draft advisory directly, with the App's installation token on that repository (`report_to_github.ex`, `credentials.ex`, `repositories.ex`, `advisories.ex`) |
+| `Case.open_from_github_advisory` / `Case.submit_from_github_advisory` / `GitHubAdvisoryLink.link` | `advisory_url` | resource name | **Yes — POC / supporter** (open), **any authenticated user** (submit), or **POC / assigned supporter** (link) (`case.ex`, `github_advisory_link.ex`) | A submission takes only a repository advisory and writes only its title onto the case. A role-less caller has no credential but their own token, so a submission reads only what their own GitHub login sees on a repository the App's installation reaches them on (`advisory_url.ex`). Parsed into the owner, repository and GHSA id of one `api.github.com` read, path-encoded; the host is fixed. A repository advisory is read under the caller-first rule (§5). A global database entry is read with the home organization's installation token (`credentials.ex`). The answer is stored whole on the link and compared as data (`fetch.ex`, `advisories.ex`, `store_advisory.ex`). Opening a case from it writes the advisory's prose into the case markdown, which renders through the sanitizing sinks of §6a like prose imported from a CVE record, and its logins into credit handles confirmed at GitHub like hand-entered ones (`import.ex`, `resolve_credited_user.ex`) |
 | `GitHubManualRequest.complete` (`/api/github/manual/:id/result`) | the posted JSON, GitHub's answer as the command relays it | data + size | **Yes — whoever holds the request's one-time token** (§4), on the POC's attestation that it is GitHub's answer; nothing reads it again from GitHub | JSON only, bounded by the endpoint parser like every request body. Accepted only as an advisory whose `html_url` names the request's repository and, where the request names one, its GHSA id. Then stored whole on the case's link as the POC, as a read from GitHub is, and on a pull its fields taken onto the case through the case's own actions. It reaches the same diff and the same sanitizing sinks of §6a as an advisory Varsel read itself (`answer_names_request.ex`, `record_answer.ex`, `store_advisory.ex`, `pull.ex`) |
 | `VersionEvent` | `commit_sha` | data | Yes — POC / assigned supporter | Regex-constrained to hex SHA before git use (`affected_package.ex`) |
 | `CveRecord.request_publish` / `update` | `cve_json` (CNA container) | data | POC only | Validated (`ValidCveRecord`, cvelint, schema) then pushed to MITRE |
@@ -730,8 +735,8 @@ class: its author is whoever may comment there.
 | Notification emails (immediate + digest) | Mail client: a text part and an HTML part | Yes — fixed headers, and **content-free**: each carries only the event kind and a link to the authenticated console, never case or report content, since email offers no encryption we can rely on end to end. The HTML part interpolates through `Phoenix.HTML.Engine`, so every value is escaped before MJML compiles it (`emails.ex`, `emails/*.mjml.eex`) | — |
 | Case invite email | Mail client of a person with no account: a text part and an HTML part | Yes — same shape and escaping: the provider handle the invite names and a sign-in link, no case content and no inviter (`emails.ex`) | — |
 | Published CNA container → MITRE API | MITRE (trusted) | JSON body; MITRE is trusted sink | — |
-| Case fields → the linked GitHub advisory (`GitHubAdvisoryLink.push`), or a new private report or draft advisory on a repository (`Case.report_to_github`) | GitHub, as the acting user or as the App | JSON body of typed fields and the advisory description rendered from the case's own sections as markdown (`export.ex`). Written with the caller's own GitHub token, so GitHub attributes it to them and decides whether they may. A POC's write that their own token cannot make, or a write by a POC with no GitHub identity, goes with the App's installation token on that repository and GitHub attributes it to the App (`push.ex`, `report_to_github.ex`, `credentials.ex`, `advisories.ex`) | — |
-| A case comment → the comments on the linked GitHub advisory (`Comment.post` with `cross_post`) | GitHub, as the acting user or as the App | JSON body of the comment's own markdown, which its author asked to send: the cross-post is off unless they tick it. The same credential rule as the row above, and a write GitHub attributes to the App names the author in a footer. Every body carries the case's address. A refusal from GitHub refuses the whole post, so the case holds no comment the advisory does not. A mention goes out as the bold name it carries, so the copy @-mentions no one on GitHub (`cross_post_to_github.ex`, `credentials.ex`, `advisories.ex`, `mentions.ex`) | — |
+| Case fields → the linked GitHub advisory (`GitHubAdvisoryLink.push`), or a new private report or draft advisory on a repository (`Case.report_to_github`) | GitHub, as the acting user or as the App | JSON body of typed fields and the advisory description rendered from the case's own sections as markdown (`export.ex`). Written under the caller-first rule (§5) (`push.ex`, `report_to_github.ex`, `credentials.ex`, `advisories.ex`) | — |
+| A case comment → the comments on the linked GitHub advisory (`Comment.post` with `cross_post`) | GitHub, as the acting user or as the App | JSON body of the comment's own markdown, which its author asked to send: the cross-post is off unless they tick it. Written under the caller-first rule (§5), and a write GitHub attributes to the App names the author in a footer. Every body carries the case's address. A refusal from GitHub refuses the whole post, so the case holds no comment the advisory does not. A mention goes out as the bold name it carries, so the copy @-mentions no one on GitHub (`cross_post_to_github.ex`, `credentials.ex`, `advisories.ex`, `mentions.ex`) | — |
 | The `gh` command of a manual GitHub request (`gh_command/3`), and its request body (`/api/github/manual/:id/request`) | A POC's shell, then GitHub as the POC's own GitHub account | **Yes** — the command interpolates only the configured endpoint URL, the request's UUID, a JWT of URL-safe Base64 segments, an API path whose owner and repository are refused unless they match GitHub's name characters and whose GHSA id is refused unless it parses as one, and, to add a collaborator, a login refused unless it matches GitHub's login characters (`build_request.ex`, `advisory_components.ex`). The body is the one the automatic push or report builds (`export.ex`, `report_to_github.ex`), or, to add a collaborator, GitHub's own collaborator list with that login added | — |
 
 Every markdown/HTML render sink sanitizes (ammonia allow-list) before `raw/1`,
