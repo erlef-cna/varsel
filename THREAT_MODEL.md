@@ -633,6 +633,7 @@ from controlling only its size.
 | Hex.pm OAuth | `user_info` (username as `sub`, email) | data | IdP-supplied by Hex.pm | Identity keyed on the **username**, since Hex.pm exposes no numeric id and offers no way to rename an account (§7). Email is opt-in-public there, so it is usually absent and is never used to match an account |
 | Account linking | `:strategy` path segment; `linking_from_user_id` **from the session** | data | Any authenticated user | Names the account by id from the signed session, not from `current_user`. Linking an identity another account already owns is refused (`resolve_oauth_identity.ex`) |
 | `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | **Yes — anonymous** | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address, refuses redirects, and caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b). A row last used more than 30 days ago is expunged. A row that was never used is not (the library's `expunge_expired` action) |
+| `POST /oauth/register` (dynamic client registration) | `client_name`, `redirect_uris` | data | **Yes — anonymous** | A stored client row, length-bound and capped at 10 redirect URIs (§8). The consent screen shows the name and the redirect URI, HTML-escaped (§6a). The redirect URI receives the authorization code, so it must be `https`, or `http` on a loopback host, and an authorization request must name a registered one. A registered row does not expire (`ClientMetadata`, `oauth_client.ex`) |
 | Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | **Yes — anonymous**; anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute **path** (property 17); a value that fails is dropped, not rewritten (`return_path.ex`) |
 | MCP/GraphQL tool args | per tool | data | audience- and scope-gated bearer (mcp/gql) + role policy | Same Ash actions as above; no separate trust level |
 
@@ -1285,9 +1286,10 @@ number.
   not how many are made. Worth stating separately from §3 because the load
   lands on someone else: a third party seeing traffic from Varsel is reporting
   something real, even though the disposition here is the same.
-- **Nothing bounds how many rows an authenticated user can create for
-  themselves.** API keys and sessions have no per-user cap; the §8 caps bound
-  the *size* of what is stored, never the count (§3).
+- **Nothing bounds how many rows a caller can create.** API keys and sessions
+  have no per-user cap, and an anonymous caller creates OAuth client rows
+  through registration; the §8 caps bound the *size* of what is stored, never
+  the count (§3).
 - **`cna_override` is an intentional escape hatch, not a validated surface.**
   A POC can override any rendered CNA field via a merge patch; correctness of
   the result is the POC's responsibility.
@@ -1325,6 +1327,15 @@ number.
   register; scope + role enforcement bound what it can do, but registration
   itself is open by design to support AI/MCP client integration
   (`dcr_enabled?: true`, `cimd_enabled?: true`). (`oauth2_server.ex`)
+  What a user's consent gives a client:
+  - A scope covers a whole surface. A POC who consents to an MCP client hands
+    it each MCP tool the POC may run, publishing and role changes included.
+  - The consent is stored per client and scope. A later authorization for the
+    same pair issues a code with no consent screen.
+  - A user cannot see or withdraw a consent or a refresh token in the app.
+    Only the client can revoke, at `/oauth/revoke`.
+  - An access token lives 1 hour and a refresh token 30 days. The token never
+    exceeds the user's current role (property 6).
 
 ---
 
