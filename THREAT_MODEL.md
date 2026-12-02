@@ -788,7 +788,7 @@ prioritization of a dependency bump; it does not change the disposition.
   their own API keys. The primary in-scope adversary for report intake and
   the token/OAuth surface. Assumed to try: privilege escalation to
   supporter/POC, reading other users' data (reports, cases, PII), forging
-  another reporter's identity, exhausting storage via unbounded reports.
+  another reporter's identity, storing more than the report bounds allow.
 - **Malicious / compromised supporter.** A CNA collaborator. Can open cases,
   and on assigned cases edit content — including setting `repo_url` to drive
   server-side git egress (§4) — resolve proposals, reopen, and take a CVE ID.
@@ -936,8 +936,8 @@ none of the authorization properties, by construction rather than by defect.
    A non-POC who reaches a `User` row through a permitted relationship sees
    the attribution fields — `:name`, `:github_username`, `:hex_username`,
    `:display_name`, `:avatar_url`, `:credit_name`, `:credit_organization`
-   and `:credit_display_name`; `:notification_email`, `:identity_emails` and
-   `:role` are POC-or-self. Usernames, the picture and the credit the user
+   and `:credit_display_name`; `:notification_email`, `:identity_emails`,
+   `:role` and the notification settings are POC-or-self. Usernames, the picture and the credit the user
    asked for are public attribution (a credit renders them), the addresses
    and the role are not. Note the avatar can confirm a *guessed* address for
    an account with no linked GitHub, which is accepted (§9). This is the
@@ -985,7 +985,9 @@ none of the authorization properties, by construction rather than by defect.
 7. **API keys and tokens stored hashed / redacted.**
    Only a SHA-256 hash of an API key is persisted; the plaintext is shown
    once. Token `jti` and key hashes are `sensitive?`; error redaction is on
-   (`redact_sensitive_values_in_errors?: true`).
+   (`redact_sensitive_values_in_errors?: true`). Phoenix filters a logged
+   parameter whose name contains `password`, `token`, `api_key`, `secret`,
+   `code` or `assertion`.
    - *Violation symptom:* a recoverable key/secret appears in the DB, a log,
      or an error response.
    - *Severity:* `high`.
@@ -1332,7 +1334,13 @@ number.
   before a new sign-in path is added to the account. The marker naming the
   account also has no expiry: a link abandoned at the provider leaves it in
   the session, so the next sign-in in that browser is still treated as a link
-  to the same account. It is cleared on both success and failure.
+  to the same account. It names the account by id, so it also works after the
+  session that set it has expired or been revoked. It is cleared on both
+  success and failure.
+- **A credential on `/ws/gql` is not hidden from the edge.** The API key or
+  OAuth token travels in the connect params of the websocket handshake, which
+  are part of the request URL. The application log filters them
+  (property 7). The edge proxy in front of the app sees them.
 
 **Well-known attack classes for this category, left to the caller/operator:**
 
