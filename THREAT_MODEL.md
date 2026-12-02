@@ -220,7 +220,7 @@ dynamic code loading from any actor.
 - **Availability, and denial of service by request volume.** No uptime,
   latency or throughput guarantee is made, and resisting volume-based DoS is
   **not a goal of this application**. Request-rate defense belongs at the
-  platform edge, which is where it exists today. Varsel bounds what a *single*
+  platform edge. Varsel bounds what a *single*
   operation can consume (§8) and nothing more: a report that some endpoint can
   be called often enough to degrade the service is out of model, whatever the
   endpoint. The one in-app exception, a daily cap on report submission below a
@@ -489,7 +489,9 @@ claims:
   redirects any plaintext request and sets a 2-year `Strict-Transport-Security`
   header with `includeSubDomains` and `preload`. TLS is terminated at the
   Fly.io edge, so the original scheme is read from `x-forwarded-proto`
-  (`rewrite_on`) rather than the socket. (`prod.exs`)
+  (`rewrite_on`) rather than the socket. A request whose host is `localhost`
+  or `127.0.0.1` is exempt from the redirect, for health checks that reach
+  the listener directly. (`prod.exs`)
 - **Clustering:** prod runs more than one machine, clustered over BEAM
   distribution on Fly's private IPv6 network (6PN); peers are discovered by DNS
   and admitted by a shared `RELEASE_COOKIE`. The app assumes that segment is
@@ -509,7 +511,9 @@ claims:
   The installation tokens that the JWT mints are stored on their
   installation's row, encrypted with the same Cloak vault. A POC, the home
   organization's public-read path and the advisory comment poll may get one.
-  A POC's repository request uses its repository's token (§6). The
+  A POC's repository request uses its repository's token (§6). An
+  installation token is minted without narrowing, so it covers every
+  repository of its installation with all the App's permissions. The
   public-read path uses the home organization's token for the global advisory
   database, handle lookups and the OTP versions table. The installation sync
   uses a token to list its installation's repositories. The comment poll
@@ -581,7 +585,7 @@ in practice by the POC/assignee privilege needed to add a package (§4).
 | --- | --- | --- |
 | `MIX_ENV` (compile) | `prod` for releases | **A release built from any other env exposes an unauthenticated POC sign-in, and this model no longer holds.** It is the **only** switch governing the `/dev/*` tooling and the mock login (§3): a non-`prod` build compiles the `dev/` directory and declares the mock strategy, and the dashboard dependencies are themselves `only: [:dev, :test]`. There is no runtime or configuration override — building with `MIX_ENV=prod` is the whole control. (`mix.exs`, `dev/`, `user.ex`) |
 | `TEST_DEPLOYMENT` (runtime) | `true` | When true, serves a disallow-all `robots.txt`, `X-Robots-Tag: noindex`, and a warning banner. **Must be set `false` on the real production instance.** Not a security control — an indexing/labeling one. (`config.exs`, `runtime.exs`) |
-| `MITRE_CVE_API_BASE_URL` | none (required) | Points the publish pipeline at a MITRE endpoint. Every configured endpoint (including MITRE's shared staging, `cveawg-test`) is a real remote system — the pipeline has no in-app dry-run or sandbox, so any publish leaves the machine (see §9, "false friend"). (`mitre_cve_api.ex`) |
+| `MITRE_CVE_API_BASE_URL`, `_ORG`, `_USER`, `_KEY` | none (all four required) | Point the publish pipeline at a MITRE endpoint and hold its credential. Every configured endpoint (including MITRE's shared staging, `cveawg-test`) is a real remote system — the pipeline has no in-app dry-run or sandbox, so any publish leaves the machine (see §9, "false friend"). (`mitre_cve_api.ex`) |
 
 **Support posture.** Only `MIX_ENV=prod` is a supported production build. The
 mock login fails loudly rather than silently where it *is* present: the
@@ -1339,9 +1343,12 @@ means the **CNA operator/deployer**, and — for the last item only — anyone
    (`VarselWeb.Plugs.ClientIp`) — a deployment fronted from a public address
    must name it in that plug's `:proxies`, or every request will be recorded
    as coming from the proxy.
-4. **Keep the MITRE/GitHub/SMTP credentials and `CLOAK_KEY` /
-   `*_SIGNING_SECRET` out of source and rotate on schedule** — all are
-   environment secrets.
+4. **Keep every secret out of source and rotate on schedule**: the MITRE,
+   GitHub, Hex.pm and SMTP credentials, `SECRET_KEY_BASE`,
+   `TOKEN_SIGNING_SECRET`, `OAUTH2_SIGNING_SECRET` and `RELEASE_COOKIE`. All
+   are environment secrets. `CLOAK_KEY` is one too, and it does not rotate
+   without loss: the vault has one key and no retired key, so a new key makes
+   the stored provider and installation tokens unreadable.
 5. **Grant the POC role deliberately.** POC is full publish authority. The
    first one is granted from a shell on the release
    (`bin/promote-to-poc <user-id>`), so whoever holds that access decides who
