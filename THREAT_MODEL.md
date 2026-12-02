@@ -386,9 +386,10 @@ the same strict gate. Every other private resource (case children, proposals,
 comments) is filter-scoped the same way. A read of each resource as an
 anonymous actor and as a role-less one bears this out: the strict resources
 refuse the anonymous caller, and the filter-scoped ones return zero of the
-rows that exist. An empty list is therefore not evidence of a missing policy
-(`KNF-EMPTY`). A report premised on a private resource returning `{:ok, []}`
-rather than an error is out of model. (all `policies do` blocks)
+rows that exist. An empty list is therefore not evidence of a missing
+policy. A report premised on a private resource returning `{:ok, []}`
+rather than an error is a known non-finding (`KNF-EMPTY`). (all
+`policies do` blocks)
 
 **A write can also fail because the row moved.** The three state-machine
 resources (`Case`, `CveRecord`, `Proposal`) carry an optimistic lock on their
@@ -547,36 +548,36 @@ claims:
 
 ## 5. Assumptions about the environment
 
-- **Runtime:** Elixir/OTP on the BEAM; PostgreSQL as the only datastore;
-  Bandit HTTP server; Oban for background jobs. Memory-safe runtime — the
-  memory-corruption class that dominates C-library models is **not
-  applicable** here. (`mix.exs`, `config.exs`)
-- **Deployment:** behind TLS (Fly.io); `PHX_HOST` and all secrets supplied by
-  environment. In prod the app **forces HTTPS and sends HSTS**: `force_ssl`
-  redirects any plaintext request and sets a 2-year `Strict-Transport-Security`
-  header with `includeSubDomains` and `preload`. TLS is terminated at the
-  Fly.io edge, so the original scheme is read from `x-forwarded-proto`
-  (`rewrite_on`) rather than the socket. A request whose host is `localhost`
-  or `127.0.0.1` is exempt from the redirect, for health checks that reach
-  the listener directly. (`prod.exs`)
+- **Runtime:** Elixir/OTP on the BEAM, PostgreSQL as the only datastore, the
+  Bandit HTTP server, and Oban for background jobs. The runtime is
+  memory-safe, so the memory-corruption class is not applicable here.
+  (`mix.exs`, `config.exs`)
+- **Deployment:** behind TLS (Fly.io). The environment supplies `PHX_HOST`
+  and all secrets. In prod the app forces HTTPS and sends HSTS: `force_ssl`
+  redirects any plaintext request and sets a 2-year
+  `Strict-Transport-Security` header with `includeSubDomains` and `preload`.
+  The Fly.io edge terminates TLS, so the app reads the original scheme from
+  `x-forwarded-proto` (`rewrite_on`), not from the socket. A request whose
+  host is `localhost` or `127.0.0.1` is exempt from the redirect, for health
+  checks that reach the listener directly. (`prod.exs`)
 - **Clustering:** prod runs more than one machine, clustered over BEAM
-  distribution on Fly's private IPv6 network (6PN); peers are discovered by DNS
-  and admitted by a shared `RELEASE_COOKIE`. The app assumes that segment is
-  org-private — distribution is not exposed publicly, and reaching it is what
-  §3 puts out of scope. Three controls travel over cluster PubSub: the socket
+  distribution on Fly's private IPv6 network (6PN). DNS discovers the peers,
+  and a shared `RELEASE_COOKIE` admits them. The app assumes that segment is
+  org-private. Distribution is not exposed publicly, and §3 puts reaching it
+  out of scope. Three controls travel over cluster PubSub: the socket
   disconnects when authority is withdrawn (§4), the report rate limit
   (`P-INTAKE`) and the replay check on hex.pm service tokens. A node outside
   the cluster does not see them. (`env.sh.eex`, `release.yml`, `fly.toml`)
-- **Time/clock:** the git-derivation cache and OAuth token expiry rely on a
-  monotonic and wall clock respectively; no assumption beyond a
-  correctly-set host clock.
-- **Secrets at rest:** OAuth client secrets and the `report`/case data are
-  protected by DB access control. The access and refresh tokens that a
-  provider sign-in stores on its identity are encrypted with the
-  Cloak/AES-GCM vault (`CLOAK_KEY`, `runtime.exs`, `user_identity.ex`).
-  `HEX_SIGNING_KEY` is the private key that signs Varsel's
-  own requests to hex.pm and is held by the environment only
-  (`service_token.ex`). The GitHub credentials follow below.
+- **Time/clock:** the git-derivation cache relies on a monotonic clock, and
+  OAuth token expiry on the wall clock. The only assumption is a correctly
+  set host clock.
+- **Secrets at rest:** DB access control protects OAuth client secrets and
+  the `report`/case data. The access and refresh tokens that a provider
+  sign-in stores on its identity are encrypted with the Cloak/AES-GCM vault
+  (`CLOAK_KEY`, `runtime.exs`, `user_identity.ex`). `HEX_SIGNING_KEY` is the
+  private key that signs Varsel's own requests to hex.pm. Only the
+  environment holds it (`service_token.ex`). The GitHub credentials follow
+  below.
 
 **GitHub credentials.** A GitHub API request carries one of three credentials
 (`credentials.ex`):
@@ -620,59 +621,62 @@ lookups and the OTP versions table do.
 
 **What the app does to its host (side-effect inventory):**
 
-- **Opens outbound network connections** — yes: to MITRE (`cveawg`,
-  `cwe.mitre.org`, `capec.mitre.org`), to GitHub and hex.pm as OAuth IdPs
-  and for handle lookups, to the GitHub API for the OTP versions table,
-  organization owner and team member listings, repository permission reads,
-  advisory reads and writes, the comments on a linked advisory read and
-  written, and the App's installation syncs (`client.ex`, `app.ex`), to
-  `repo.hex.pm` for the package registry, to
-  the SMTP relay,
-  **to the public https URL an anonymous caller hands `/oauth/authorize` as
-  a CIMD `client_id`** (see §6), and — critically — **to the public https
-  host a case's `repo_url` names** during derivation (see §6). Each GitHub
-  request carries one of the credentials above.
-- **Spawns a subprocess** — yes: the `cvelint` binary, run directly with a
-  fixed argument list and fed the CVE JSON on its stdin (`cvelint.ex`).
-- **Sends email** — yes, to any user's `notification_email` via SMTP, gated by
-  that user's own per-kind and delivery-mode preferences, and one invite email
-  per case invite to a person with no account, at the address GitHub or hex.pm
-  reports for the handle or, when the provider lists none, the address the
-  inviter supplies. (`emails.ex`, `resolve_contact.ex`)
-- **Writes to disk** — no. `cvelint` reads from stdin, and `exgit` and the
-  catalog unzip are **in-memory** (`cvelint.ex`, `weakness.ex`, `git_repo.ex`).
+- **Opens outbound network connections:** yes.
+  - To MITRE (`cveawg`, `cwe.mitre.org`, `capec.mitre.org`).
+  - To GitHub and hex.pm as OAuth IdPs and for handle lookups.
+  - To the GitHub API for the OTP versions table, organization owner and
+    team member listings, repository permission reads, advisory reads and
+    writes, reads and writes of the comments on a linked advisory, and the
+    App's installation syncs (`client.ex`, `app.ex`).
+  - To `repo.hex.pm` for the package registry.
+  - To the SMTP relay.
+  - To the public https URL that an anonymous caller hands `/oauth/authorize`
+    as a CIMD `client_id` (§6).
+  - To the public https host that a case's `repo_url` names, during
+    derivation (§6).
+
+  Each GitHub request carries one of the credentials above.
+- **Spawns a subprocess:** yes, the `cvelint` binary (`P-NO-SHELL`).
+  (`cvelint.ex`)
+- **Sends email:** yes, through SMTP. A notification goes to a user's
+  `notification_email`, gated by that user's own per-kind and delivery-mode
+  preferences. One invite email goes out per case invite to a person with no
+  account. Its address is the one GitHub or hex.pm reports for the handle or,
+  when the provider lists none, the one the inviter supplies. (`emails.ex`,
+  `resolve_contact.ex`)
+- **Writes to disk:** no. `cvelint` reads from stdin, and `exgit` and the
+  catalog unzip are in-memory. (`cvelint.ex`, `weakness.ex`, `git_repo.ex`)
 
 **Derivation is one process per repository.** Every git clone, fetch and
 graph walk runs inside a per-`repo_url` GenServer
 (`Varsel.Cases.Derivation.GitRepo.Server`, started on demand under a
-Registry + DynamicSupervisor), so one slow or hostile `repo_url` occupies
-only its own server while other repositories derive concurrently. The
-bounds in §8 cap a single server: its work time, its memory and its walk. A
-server that passes its time or memory bound is killed and not restarted.
-Each server holds its
+Registry + DynamicSupervisor). One slow or hostile `repo_url` occupies only
+its own server while other repositories derive concurrently. `P-BOUNDS` caps
+a single server: its work time, its memory and its walk. A server that passes
+its time or memory bound is killed and not restarted. Each server holds its
 repository's commit-object store in memory for its lifetime and releases it
-when it expires, so memory grows with the number of **distinct URLs derived
-within one TTL window** — there is no count-based eviction. That is bounded
-in practice by the POC/assignee privilege needed to add a package (§4).
+when it expires. Memory therefore grows with the number of distinct URLs
+derived within one TTL window, and there is no count-based eviction. The
+POC/assignee privilege needed to add a package bounds that in practice (§4).
 (`git_repo.ex`, `git_repo/server.ex`, `application.ex`)
 
 ### 5a. Build-time and configuration variants
 
 | Knob | Default | Effect on model |
 | --- | --- | --- |
-| `MIX_ENV` (compile) | `prod` for releases | **A release built from any other env exposes an unauthenticated POC sign-in, and this model no longer holds.** It is the **only** switch governing the `/dev/*` tooling and the mock login (§3): a non-`prod` build compiles the `dev/` directory and declares the mock strategy, and the dashboard dependencies are themselves `only: [:dev, :test]`. There is no runtime or configuration override — building with `MIX_ENV=prod` is the whole control. (`mix.exs`, `dev/`, `user.ex`) |
-| `TEST_DEPLOYMENT` (runtime) | `true` | When true, serves a disallow-all `robots.txt`, `X-Robots-Tag: noindex`, and a warning banner. **Must be set `false` on the real production instance.** Not a security control — an indexing/labeling one. (`config.exs`, `runtime.exs`) |
+| `MIX_ENV` (compile) | `prod` for releases | A release built from any other env exposes an unauthenticated POC sign-in, and this model no longer holds. `MIX_ENV` is the only switch for the `/dev/*` tooling and the mock login (§3). A non-`prod` build compiles the `dev/` directory and declares the mock strategy. The dashboard dependencies are `only: [:dev, :test]`. There is no runtime or configuration override. (`mix.exs`, `dev/`, `user.ex`) |
+| `TEST_DEPLOYMENT` (runtime) | `true` | When true, the app serves a disallow-all `robots.txt`, `X-Robots-Tag: noindex` and a warning banner. Must be set to `false` on the real production instance. An indexing and labeling control, not a security control (`D-ROBOTS`). (`config.exs`, `runtime.exs`) |
 | `PHX_HOST` (runtime) | none (required) | The public host name. It sets the endpoint URL, the origin that sockets accept, the OAuth issuer, the audience of `/mcp` and `/gql` tokens, the provider callback URL and the hex.pm intake audience. Unset, the app does not boot. (`runtime.exs`) |
 | `HEX_BASE_URL` (runtime) | `https://hex.pm` | The host that is the Hex.pm identity provider, and that receives handle lookups and the signed contact lookup. (`runtime.exs`) |
 | `DNS_CLUSTER_QUERY`, `RELEASE_COOKIE` (runtime) | unset | Clustering. Unset, a node runs alone and the controls that travel over PubSub stop at that node (§5). (`runtime.exs`, `env.sh.eex`) |
-| `MITRE_CVE_API_BASE_URL`, `_ORG`, `_USER`, `_KEY` | none (all four required) | Point the publish pipeline at a MITRE endpoint and hold its credential. Every configured endpoint (including MITRE's shared staging, `cveawg-test`) is a real remote system — the pipeline has no in-app dry-run or sandbox, so any publish leaves the machine (see §9, "false friend"). (`mitre_cve_api.ex`) |
+| `MITRE_CVE_API_BASE_URL`, `_ORG`, `_USER`, `_KEY` | none (all four required) | Point the publish pipeline at a MITRE endpoint and hold its credential. Every configured endpoint is a real remote system, MITRE's shared staging included, so any publish leaves the machine (`D-STAGING`). (`mitre_cve_api.ex`) |
 
-**Support posture.** Only `MIX_ENV=prod` is a supported production build. The
-mock login fails loudly rather than silently where it *is* present: the
-sign-in page lists it beside the real providers, and every page carries a
-visible dev-tools launcher. Both variants that matter — a release built from a
-non-`prod` env, and `TEST_DEPLOYMENT` left true — are operator-deployment
-errors rather than defects, and §10 states them as operator obligations.
+**Support posture.** Only `MIX_ENV=prod` is a supported production build.
+Where the mock login is present, it shows: the sign-in page lists it beside
+the real providers, and every page carries a visible dev-tools launcher. Two
+variants matter: a release built from a non-`prod` env, and `TEST_DEPLOYMENT`
+left true. Both are operator-deployment errors, not defects, and §10 states
+them as operator obligations.
 
 ---
 
