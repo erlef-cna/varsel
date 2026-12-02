@@ -5,6 +5,7 @@
 defmodule VarselWeb.SignOutTest do
   use VarselWeb.ConnCase, async: true
 
+  import Phoenix.LiveViewTest
   import Varsel.Fixtures
 
   alias AshAuthentication.Phoenix.Controller, as: AuthPhoenixController
@@ -87,6 +88,49 @@ defmodule VarselWeb.SignOutTest do
         |> AuthPhoenixController.set_live_socket_id(token)
 
       assert get_session(conn, :live_socket_id) == "users_sessions:#{claims["jti"]}"
+    end
+
+    test "a role change disconnects the user's LiveViews, which mount again with the new role", %{
+      conn: conn
+    } do
+      admin = register_user("sign_out_admin", :poc)
+      user = register_user("sign_out_demoted", :poc)
+      {:ok, _token, claims} = AshAuthentication.Jwt.token_for_user(user, %{})
+      {:ok, _token, other_claims} = AshAuthentication.Jwt.token_for_user(user, %{})
+      {:ok, _token, admin_claims} = AshAuthentication.Jwt.token_for_user(admin, %{})
+
+      conn = conn |> init_test_session(%{}) |> AuthPlug.store_in_session(user)
+
+      live_socket_id = "users_sessions:#{claims["jti"]}"
+      other_socket_id = "users_sessions:#{other_claims["jti"]}"
+      admin_socket_id = "users_sessions:#{admin_claims["jti"]}"
+
+      for topic <- [live_socket_id, other_socket_id, admin_socket_id] do
+        VarselWeb.Endpoint.subscribe(topic)
+      end
+
+      {:ok, lv, _html} = live(conn, ~p"/cases")
+      assert has_element?(lv, ~s(a[href="/predisclosure-lists"]))
+
+      Varsel.Accounts.set_user_role!(user, :supporter, actor: admin)
+
+      assert_receive %Broadcast{event: "disconnect", topic: ^live_socket_id}
+      assert_receive %Broadcast{event: "disconnect", topic: ^other_socket_id}
+      refute_received %Broadcast{event: "disconnect", topic: ^admin_socket_id}
+
+      {:ok, lv, _html} = live(conn, ~p"/cases")
+      refute has_element?(lv, ~s(a[href="/predisclosure-lists"]))
+    end
+
+    test "an update that keeps the role leaves the user's LiveViews open" do
+      user = register_user("sign_out_renamed", :poc)
+      {:ok, _token, claims} = AshAuthentication.Jwt.token_for_user(user, %{})
+
+      VarselWeb.Endpoint.subscribe("users_sessions:#{claims["jti"]}")
+
+      Ash.update!(user, %{name: "Renamed"}, action: :update, actor: user)
+
+      refute_received %Broadcast{event: "disconnect"}
     end
 
     test "deleting an account disconnects its sockets", %{conn: _conn} do

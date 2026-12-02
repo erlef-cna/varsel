@@ -9,11 +9,17 @@ defmodule Varsel.Accounts.Notifiers.DisconnectSockets do
 
   Sockets resolve their actor once and keep it, so the change has to be pushed
   to the connection (`VarselWeb.SocketDisconnect`).
+
+  A role change also closes the LiveView socket of each session the user
+  holds. The LiveViews mount again with the user as it is then. An account
+  deletion revokes the user's tokens, and that revocation closes them.
   """
 
   use Ash.Notifier
 
   alias Ash.Notifier.Notification
+  alias Varsel.Accounts
+  alias Varsel.Accounts.Token.LiveSocketId
   alias VarselWeb.SocketDisconnect
 
   @impl Ash.Notifier
@@ -24,14 +30,31 @@ defmodule Varsel.Accounts.Notifiers.DisconnectSockets do
   end
 
   def notify(%Notification{resource: Varsel.Accounts.User, data: user} = notification) do
-    if role_changed?(notification) or notification.action.type == :destroy do
-      SocketDisconnect.broadcast(SocketDisconnect.user_topic(user.id))
+    cond do
+      role_changed?(notification) ->
+        SocketDisconnect.broadcast(SocketDisconnect.user_topic(user.id))
+        disconnect_sessions(user)
+
+      notification.action.type == :destroy ->
+        SocketDisconnect.broadcast(SocketDisconnect.user_topic(user.id))
+
+      true ->
+        :ok
     end
 
     :ok
   end
 
   def notify(_other), do: :ok
+
+  # A LiveView socket is named after the session token that opened it, so the
+  # user's sessions are what lead to their LiveViews.
+  defp disconnect_sessions(user) do
+    user
+    |> AshAuthentication.user_to_subject()
+    |> Accounts.list_sessions!(context: %{private: %{ash_authentication?: true}})
+    |> Enum.each(&SocketDisconnect.broadcast(LiveSocketId.template(%{jti: &1.jti})))
+  end
 
   # The role is the authority a socket resolved at connect, so a change to it
   # is what has to reach the connection.

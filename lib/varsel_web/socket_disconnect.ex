@@ -6,8 +6,10 @@ defmodule VarselWeb.SocketDisconnect do
   @moduledoc """
   Topics for closing sockets whose authority has been withdrawn.
 
-  A socket subscribes to the credential that opened it and to its user, and
-  `Varsel.Accounts.Notifiers.DisconnectSockets` broadcasts on them.
+  A GraphQL socket subscribes to the credential that opened it and to its
+  user. A LiveView socket is named after its session token
+  (`Varsel.Accounts.Token.LiveSocketId`).
+  `Varsel.Accounts.Notifiers.DisconnectSockets` broadcasts on all of them.
   """
 
   @doc """
