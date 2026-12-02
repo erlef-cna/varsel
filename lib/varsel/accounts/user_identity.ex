@@ -240,8 +240,7 @@ defmodule Varsel.Accounts.UserIdentity do
     # Case-insensitive: nobody has two accounts by capitalising an address
     # differently, and the constraint above has to see those as one. The
     # original casing is kept so the address is shown back as it was given.
-    attribute :email, CiString do
-      constraints max_length: 254
+    attribute :email, Varsel.Types.Email do
       public? false
       allow_nil? true
     end

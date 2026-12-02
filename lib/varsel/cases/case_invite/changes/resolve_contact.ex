@@ -32,7 +32,8 @@ defmodule Varsel.Cases.CaseInvite.Changes.ResolveContact do
 
       with :ok <- present(username),
            {:ok, canonical, provider_email} <- lookup(strategy, username),
-           {:ok, email, status} <- decide(strategy, provider_email, given, skip?, optional?) do
+           {:ok, email, status} <- decide(strategy, provider_email, given, skip?, optional?),
+           :ok <- well_formed(email) do
         {email, status} = deduplicate(changeset, email, status, context)
 
         changeset
@@ -78,6 +79,16 @@ defmodule Varsel.Cases.CaseInvite.Changes.ResolveContact do
       {:ok, provider_email, :pending}
     else
       {:error, :email, "does not match the address #{provider_name(strategy)} lists for this account"}
+    end
+  end
+
+  # Checked before the lookup below, which sends the address to the database.
+  defp well_formed(nil), do: :ok
+
+  defp well_formed(email) do
+    case Ash.Type.cast_input(Varsel.Types.Email, email, []) do
+      {:ok, _address} -> :ok
+      _malformed -> {:error, :email, "is not a valid email address"}
     end
   end
 

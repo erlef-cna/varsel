@@ -180,6 +180,26 @@ defmodule Varsel.Cases.CaseInviteTest do
       assert invite.email_status == :pending
     end
 
+    test "an address that cannot be one is refused", %{poc: poc, case: case_record} do
+      for email <- [
+            "hermit@example.org\nBcc: other@example.org",
+            "hermit@example.org\r\nBcc: other@example.org",
+            "her\x00mit@example.org",
+            "hermit @example.org",
+            "hermit.example.org"
+          ] do
+        assert {:error, %Invalid{errors: [%{field: :email}]}} =
+                 invite(case_record, poc, %{strategy: :github, username: "hermit", email: email})
+      end
+
+      assert %{email_status: :pending} =
+               invite!(case_record, poc, %{
+                 strategy: :github,
+                 username: "hermit",
+                 email: "hermit@example.org"
+               })
+    end
+
     test "a GitHub profile without a public address needs one from the inviter", %{
       poc: poc,
       case: case_record

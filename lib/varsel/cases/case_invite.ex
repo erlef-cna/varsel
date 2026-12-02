@@ -268,9 +268,8 @@ defmodule Varsel.Cases.CaseInvite do
       public? true
     end
 
-    attribute :email, :ci_string do
+    attribute :email, Varsel.Types.Email do
       description "The address the invite email goes to, when there is one."
-      constraints max_length: 254
       public? true
       sensitive? true
     end
