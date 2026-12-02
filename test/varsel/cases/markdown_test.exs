@@ -115,6 +115,99 @@ defmodule Varsel.Cases.MarkdownTest do
     refute Markdown.to_html(js_link) =~ js_scheme
   end
 
+  describe "author classes and styles" do
+    @sinks %{
+      "to_html" => &Markdown.to_html/1,
+      "to_display_html" => &Markdown.to_display_html/1,
+      "to_comment_html" => &Markdown.to_comment_html/1
+    }
+
+    # The sanitizer leaves `class=""` behind when it drops every class.
+    defp attributes(html, selector, name) do
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute(name)
+      |> Enum.reject(&(name == "class" and &1 == ""))
+    end
+
+    test "an overlay keeps its content and loses its classes, style and handler" do
+      markdown =
+        ~S|<div class="fixed inset-0 z-50 bg-base-100" style="color:red" onclick="x()" id="top">| <>
+          ~S|overlay <a href="https://evil.example" class="btn" name="go">go</a></div>|
+
+      for {sink, render} <- @sinks do
+        html = render.(markdown)
+
+        for name <- ~w(class style onclick id),
+            do: assert(attributes(html, "div", name) == [], sink)
+
+        for name <- ~w(class name), do: assert(attributes(html, "a", name) == [], sink)
+        assert attributes(html, "a", "href") == ["https://evil.example"], sink
+      end
+    end
+
+    test "no tag keeps a class or style the author chose" do
+      markdown = """
+      <span class="fixed inset-0 z-50" style="top:0">s</span>
+
+      <pre class="fixed lumis-x" style="top:0"><code class="fixed language-nope" style="top:0">c</code></pre>
+
+      <img src="https://example.com/a.png" class="fixed" style="top:0" alt="a">
+
+      <details class="fixed" style="top:0"><summary class="fixed">s</summary>d</details>
+
+      <table class="fixed" style="top:0"><tr><td class="fixed" style="top:0">a</td></tr></table>
+
+      <p class="fixed" style="top:0" id="p">p</p>
+      """
+
+      for {sink, render} <- @sinks do
+        html = render.(markdown)
+
+        for name <- ~w(class style id) do
+          assert attributes(html, "span, pre, code, img, details, summary, table, td, p", name) ==
+                   [],
+                 sink
+        end
+      end
+    end
+
+    test "a class the renderers emit survives only on its own tag" do
+      html =
+        Markdown.to_comment_html(
+          ~S|<p class="mention">p</p><div class="lumis l-line">d</div><pre class="codebox">c</pre>|
+        )
+
+      assert attributes(html, "p, div, pre", "class") == []
+    end
+
+    test "a fenced code block keeps its language class in the published HTML" do
+      html = Markdown.to_html("```python\nx = 1\n```")
+
+      assert attributes(html, "pre > code", "class") == ["language-python"]
+    end
+
+    test "a highlighted code block keeps the classes the highlighter emits" do
+      for {sink, render} <- Map.take(@sinks, ["to_display_html", "to_comment_html"]) do
+        html = render.("```elixir\ndef foo, do: :bar\n```")
+
+        assert attributes(html, "div.codebox > pre", "class") == ["lumis"], sink
+        assert attributes(html, "pre > code", "class") == ["language-elixir"], sink
+        assert attributes(html, "code > span", "class") == ["l-line"], sink
+        assert attributes(html, "code > span", "data-line") == ["1"], sink
+        assert "l-keyword-function" in attributes(html, "span.l-line > span", "class"), sink
+      end
+    end
+
+    test "a mention chip is a comment feature only" do
+      markdown = ~S|<span class="mention mention-self">@Jane</span>|
+
+      assert attributes(Markdown.to_display_html(markdown), "span", "class") == []
+      assert attributes(Markdown.to_html(markdown), "span", "class") == []
+    end
+  end
+
   describe "comment HTML" do
     @jane "0190c0de-0000-7000-8000-00000000000a"
 

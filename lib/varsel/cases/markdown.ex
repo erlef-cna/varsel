@@ -13,17 +13,62 @@ defmodule Varsel.Cases.Markdown do
   alias Varsel.Markdown.CodeBlock
   alias Varsel.Markdown.Plaintext
 
+  # The site's stylesheet holds positioning utilities, so a class an author
+  # chose could draw their content over the page. MDEx's defaults admit any
+  # `class` and `style` on these four tags. They are replaced by the exact
+  # classes the renderers below emit.
+  @tag_attributes Map.merge(MDEx.Document.default_sanitize_options()[:tag_attributes], %{
+                    "code" => ["translate", "tabindex"],
+                    "div" => [],
+                    "pre" => [],
+                    "span" => ["data-line"]
+                  })
+
+  @language_classes Lumis.Languages.available()
+                    |> Enum.flat_map(&[&1.id | &1.aliases])
+                    |> Enum.concat(["plaintext"])
+                    |> Enum.map(&("language-" <> &1))
+
+  @fence_classes %{"code" => @language_classes}
+
+  @highlight_classes Map.merge(@fence_classes, %{
+                       "div" => ["codebox"],
+                       "pre" => ["lumis"],
+                       "span" => [
+                         "l-line" | Enum.uniq(Map.values(Lumis.Formatter.HTML.classes()))
+                       ]
+                     })
+
+  @comment_classes Map.update!(@highlight_classes, "span", &["mention", "mention-self" | &1])
+
+  @sanitize Keyword.put(
+              MDEx.Document.default_sanitize_options(),
+              :tag_attributes,
+              @tag_attributes
+            )
+
   # `unsafe: true` lets authors embed literal HTML in their markdown; the
-  # `sanitize` pass (ammonia, MDEx's conservative default allow-list) then
-  # strips scripts, event handlers, and dangerous attributes/URLs before the
-  # HTML is rendered with `raw/1`. See https://mdex.hexdocs.pm/safety.html.
+  # `sanitize` pass (ammonia) then strips scripts, event handlers, and
+  # dangerous attributes/URLs before the HTML is rendered with `raw/1`. See
+  # https://mdex.hexdocs.pm/safety.html.
   @options [
     extension: [table: true, autolink: true, strikethrough: true],
     render: [hardbreaks: false, unsafe: true],
-    sanitize: MDEx.Document.default_sanitize_options()
+    sanitize: Keyword.put(@sanitize, :allowed_classes, @fence_classes)
   ]
 
-  @comment_options Keyword.update!(@options, :extension, &Keyword.put(&1, :shortcodes, true))
+  @display_options Keyword.put(
+                     @options,
+                     :sanitize,
+                     Keyword.put(@sanitize, :allowed_classes, @highlight_classes)
+                   )
+
+  @comment_options @options
+                   |> Keyword.update!(:extension, &Keyword.put(&1, :shortcodes, true))
+                   |> Keyword.put(
+                     :sanitize,
+                     Keyword.put(@sanitize, :allowed_classes, @comment_classes)
+                   )
 
   @doc "Renders markdown to HTML (the supportingMedia text/html value)."
   @spec to_html(String.t()) :: String.t()
@@ -57,12 +102,11 @@ defmodule Varsel.Cases.Markdown do
     placeholder = placeholder()
 
     # The highlighted markup goes through the same sanitize pass as the rest
-    # of the document; MDEx's default allow-list admits the `pre`/`code`/`span`
-    # classes Lumis emits.
+    # of the document.
     markdown
-    |> MDEx.parse_document!(@options)
+    |> MDEx.parse_document!(@display_options)
     |> MDEx.traverse_and_update(&CodeBlock.highlight(&1, {:deferred, placeholder}))
-    |> MDEx.to_html!(@options)
+    |> MDEx.to_html!(@display_options)
     |> String.replace(placeholder, CodeBlock.deferred_button(button))
     |> String.trim()
   end
