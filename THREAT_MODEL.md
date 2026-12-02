@@ -1560,34 +1560,45 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
 | --- | --- | --- |
 | `VALID` | Violates a §8 property via an in-scope §7 adversary and §6 input. | §8, §6, §7 |
 | `VALID-HARDENING` | No §8 property broken, but a §11 misuse is easy enough to warrant hardening (e.g. a `repo_url` public-host allowlist on top of the https + public-address checks). Fixed at maintainer discretion. | §11 |
-| `OUT-OF-MODEL: trusted-input` | Requires control of an input the model marks trusted at that privilege (e.g. `repo_url`/`cve_json`/`cna_override` from below POC/assignee; catalog-sync URLs). | §6 |
-| `OUT-OF-MODEL: adversary-not-in-scope` | Requires POC privilege, DB/host access, TLS break, or control of MITRE/GitHub/SMTP. | §7 |
+| `OUT-OF-MODEL: trusted-input` | Requires control of an input the model marks trusted at that privilege (e.g. `repo_url`/`cna_override` from below POC/assignee; `cve_json` on the publish path from below POC; catalog-sync URLs). | §6 |
+| `OUT-OF-MODEL: adversary-not-in-scope` | Requires POC privilege, DB/host or private-network access, a TLS break, a hex.pm intake key, or control of MITRE/GitHub/Hex.pm/SMTP. | §7 |
 | `OUT-OF-MODEL: unsupported-component` | Lands in the `/dev/*` tooling, or in the mock login (`/auth/user/mock/*`). | §3 |
-| `OUT-OF-MODEL: out-of-scope-goal` | Turns on something the application does not set out to do — today that is resisting volume-based DoS. Per-operation bounds (§8) still apply; a report that one is missing or ineffective is not this. | §3 |
 | `OUT-OF-MODEL: non-default-build` | Only manifests in a release built from a non-`prod` `MIX_ENV` (which ships `dev/`), or with `TEST_DEPLOYMENT` misconfigured. | §5a |
-| `OUT-OF-MODEL: report-upstream` | Lands in `exgit`/`mdex`/`lumis`/`cvelint`/`exile`/`saxy`/`req` internals; Varsel ships the fix by bumping the dep. | §6b |
-| `BY-DESIGN: property-disclaimed` | Concerns a §9 disclaimed property (`repo_url` egress to any public host within privilege, non-transactional outbound effects, at-rest sanitization, unbounded row/outbound-traffic counts). | §9 |
+| `OUT-OF-MODEL: dependency-contract` | The root cause is inside a dependency that Varsel used as documented. Reported upstream; Varsel ships the fix by updating the dependency. | §6b |
+| `BY-DESIGN: property-disclaimed` | Concerns a §9 disclaimed property or a §3 non-goal (volume-based DoS, `repo_url` egress to any public host within privilege, non-transactional outbound effects, at-rest sanitization, unbounded row/outbound-traffic counts). Per-operation bounds (`P-BOUNDS`) still apply; a report that one is missing or ineffective is not this. | §9, §3 |
 | `KNOWN-NON-FINDING` | Matches a §11a recurring false positive. | §11a |
 | `MODEL-GAP` | Routes to none of the above; triggers a §12 revision. | §12 |
 
-**Precedence, where two rows both seem to fit:**
+**Precedence. The first rule that matches wins:**
 
-1. An exact §11a match wins — `KNOWN-NON-FINDING`.
-2. Dev-only code — the `/dev/*` tooling and the mock login — routes two ways.
-   If the report turns on that code being **present in a production build**,
-   it is `non-default-build`, whatever the code then does. If it turns on how
-   that code behaves where it does belong, it is `unsupported-component`.
-3. A `repo_url` report turns on how the host **resolves**, never on how the
-   name looks. Resolves privately → `KNOWN-NON-FINDING`, the check already
-   rejects it, at save time and again when the clone connects. Resolves
-   publicly → `BY-DESIGN`, any public host is allowed on purpose. A report
-   that gets a clone to actually reach a private address — by rebinding or
-   otherwise — is `VALID` against `P-EGRESS`.
-4. A report that an action is reachable by the wrong actor turns on **which
-   policies match that action** (§4), not on the framework's default. Read
-   them; a matching policy that grants what the §2 caller roles do not is
-   `VALID`.
-5. Otherwise take the first matching row, reading the table top to bottom.
+1. An exact §11a match → `KNOWN-NON-FINDING`.
+2. Behaviour of the `/dev/*` tooling or the mock login →
+   `unsupported-component`.
+3. An unsupported build or configuration → `non-default-build`.
+4. Conformant use of a dependency that broke its own contract →
+   `dependency-contract`.
+5. Control of an input at too low a privilege → `trusted-input`.
+6. An excluded capability → `adversary-not-in-scope`.
+7. A disclaimed property or a non-goal → `BY-DESIGN: property-disclaimed`.
+8. A violated §8 property → `VALID`. Otherwise an easy §11 misuse may be
+   `VALID-HARDENING`.
+9. No conclusion → `MODEL-GAP`.
+
+**Three notes on the order:**
+
+- **Dev-only code routes two ways.** If the report turns on that code being
+  **present in a production build**, it is `non-default-build`, whatever the
+  code then does. If it turns on how that code behaves where it does belong,
+  it is `unsupported-component`.
+- **A `repo_url` report turns on how the host resolves**, never on how the
+  name looks. Resolves privately → `KNOWN-NON-FINDING`, the check already
+  rejects it, at save time and again when the clone connects. Resolves
+  publicly → `BY-DESIGN`, any public host is allowed on purpose. A report
+  that gets a clone to actually reach a private address — by rebinding or
+  otherwise — is `VALID` against `P-EGRESS`.
+- **A wrong-actor report turns on which policies match the action** (§4), not
+  on the framework's default. Read them; a matching policy that grants what
+  the §2 caller roles do not is `VALID`.
 
 **Escalate rather than close when a claim rests on somebody else.** One claim
 here holds only while something outside this codebase does: that a login
