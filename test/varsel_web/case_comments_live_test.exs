@@ -663,7 +663,7 @@ defmodule VarselWeb.CaseCommentsLiveTest do
       html = render(lv)
 
       assert Cases.list_case_comments!(case_record.id, actor: poc) == []
-      assert html =~ "GitHub refused it. Nothing was posted"
+      assert html =~ "GitHub had an error (HTTP 500). Try again later. Nothing was posted"
       # The author keeps what they wrote, to post again or post here alone.
       assert html =~ "Never landed"
       refute html =~ ":http"

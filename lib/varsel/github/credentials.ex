@@ -111,8 +111,8 @@ defmodule Varsel.GitHub.Credentials do
   `{kind, result}`, or `{:no_credential, reason}` when there is none.
 
   For an actor who may act as the App and who started with their own token,
-  a `result` of `:not_found` or `{:error, {:http, 403, _body}}` runs `fun`
-  once more with the installation token. `answer:` picks that GitHub answer
+  a `result` of `:not_found`, `{:error, {:http, 403, _body}}` or
+  `{:error, :rate_limited}` runs `fun` once more with the installation token. `answer:` picks that GitHub answer
   out of a result of another shape.
   """
   @spec run(User.t() | nil, String.t(), String.t(), (t() -> result), keyword()) ::
@@ -223,6 +223,8 @@ defmodule Varsel.GitHub.Credentials do
 
   defp retry?(:not_found), do: true
   defp retry?({:error, {:http, 403, _body}}), do: true
+  # GitHub states a used-up rate limit as a 403 too.
+  defp retry?({:error, :rate_limited}), do: true
   defp retry?(_answer), do: false
 
   defp public_read_reason(%NotInstalled{}), do: :not_configured

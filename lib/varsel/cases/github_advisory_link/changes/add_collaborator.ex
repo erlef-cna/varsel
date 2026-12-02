@@ -63,8 +63,13 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.AddCollaborator do
       {:no_credential, reason} ->
         {:error, Credentials.message(reason)}
 
-      {_kind, answer} ->
-        {:error, Refusal.message(answer, "was refused: GitHub shows you no such advisory")}
+      {kind, answer} ->
+        {:error,
+         Refusal.message(answer, Refusal.no_such_advisory(),
+           by: kind,
+           to: "add #{login} as a collaborator",
+           on: "#{owner}/#{repo}"
+         )}
     end
   end
 

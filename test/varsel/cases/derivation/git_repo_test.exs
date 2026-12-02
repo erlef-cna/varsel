@@ -218,6 +218,32 @@ defmodule Varsel.Cases.Derivation.GitRepoTest do
       assert {:ok, ^tags} = GitRepo.all_tags(url)
       assert [{^pid, _value}] = Registry.lookup(@registry, url)
     end
+
+    # The call timeout is the work timeout plus a fixed margin of 5 seconds,
+    # which is how long this test waits.
+    test "a caller that waits past the call timeout gets an error" do
+      busy = "https://busy.example/acme/lib"
+      test = self()
+
+      # A process that holds the name of the server and never answers stands
+      # in for a server that is at work for other callers.
+      start_supervised!(
+        {Task,
+         fn ->
+           {:ok, _owner} = Registry.register(@registry, busy, nil)
+           send(test, :registered)
+
+           receive do
+             :stop -> :ok
+           end
+         end}
+      )
+
+      assert_receive :registered
+      put_env(:git_work_timeout, 0)
+
+      assert {:error, :timeout} = GitRepo.all_tags(busy)
+    end
   end
 
   # INT-004 regression: commits and tags pushed after the first scan must

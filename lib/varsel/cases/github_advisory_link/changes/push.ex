@@ -77,8 +77,13 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.Push do
       {:no_credential, reason} ->
         {:error, Credentials.message(reason)}
 
-      {_kind, answer} ->
-        {:error, Refusal.message(answer, "was refused: GitHub shows you no such advisory")}
+      {kind, answer} ->
+        {:error,
+         Refusal.message(answer, Refusal.no_such_advisory(),
+           by: kind,
+           to: "update the advisory",
+           on: "#{owner}/#{repo}"
+         )}
     end
   end
 end

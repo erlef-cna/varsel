@@ -31,8 +31,8 @@ defmodule Varsel.Cases.Case.Changes.ReportToGitHub do
   alias Varsel.GitHub.Credentials
   alias Varsel.GitHub.Repositories
 
-  @not_reportable "is not a repository you can report to on GitHub"
-  @not_draftable "is not a repository where you can open an advisory on GitHub"
+  @not_reportable "is not a repository you can report to on GitHub: it does not exist, or the credential used cannot see it"
+  @not_draftable "is not a repository where you can open an advisory on GitHub: it does not exist, or the credential used cannot see it"
 
   # GitHub refuses a private report that names any field beyond these.
   @fields [:title, :cvss_v4, :weaknesses, :affected]
@@ -87,11 +87,22 @@ defmodule Varsel.Cases.Case.Changes.ReportToGitHub do
     actor
     |> Credentials.run(owner, repo, &submit(&1, owner, repo, case_record, description), answer: &elem(&1, 1))
     |> case do
-      {_kind, {step, {:ok, advisory}}} -> {:ok, step, advisory}
-      {:no_credential, reason} -> {:error, Credentials.message(reason)}
-      {_kind, {:draft, answer}} -> {:error, Refusal.message(answer, @not_draftable)}
-      {_kind, {_step, answer}} -> {:error, Refusal.message(answer, @not_reportable)}
+      {_kind, {step, {:ok, advisory}}} ->
+        {:ok, step, advisory}
+
+      {:no_credential, reason} ->
+        {:error, Credentials.message(reason)}
+
+      {kind, {:draft, answer}} ->
+        {:error, refusal(answer, @not_draftable, kind, "open an advisory", owner, repo)}
+
+      {kind, {_step, answer}} ->
+        {:error, refusal(answer, @not_reportable, kind, "report a vulnerability", owner, repo)}
     end
+  end
+
+  defp refusal(answer, not_found, kind, attempt, owner, repo) do
+    Refusal.message(answer, not_found, by: kind, to: attempt, on: "#{owner}/#{repo}")
   end
 
   defp submit(%{kind: :installation, token: token}, owner, repo, case_record, description) do

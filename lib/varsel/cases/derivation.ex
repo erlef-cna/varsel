@@ -57,6 +57,7 @@ defmodule Varsel.Cases.Derivation do
 
   alias Varsel.Cases.AffectedPackage
   alias Varsel.Cases.Derivation.Emit
+  alias Varsel.Cases.Derivation.GitFailure
   alias Varsel.Cases.Derivation.Platform
   alias Varsel.Cases.Reachability
 
@@ -138,7 +139,10 @@ defmodule Varsel.Cases.Derivation do
         result
 
       {:error, reason} ->
-        %{empty_reachability() | issues: ["cannot resolve versions: #{inspect(reason)}"]}
+        %{
+          empty_reachability()
+          | issues: ["cannot resolve versions: #{GitFailure.message(reason)}"]
+        }
     end
   end
 

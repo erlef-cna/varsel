@@ -307,8 +307,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCrossPostTest do
       message = Exception.message(error)
 
       assert message =~ "GHSA-2cfg-hjmp-qrvw"
-      assert message =~ "GitHub refused it. Nothing was posted"
-      # GitHub's status and body are logged, never shown.
+      assert message =~ "GitHub had an error (HTTP 500). Try again later. Nothing was posted"
       refute message =~ ":http"
       assert Cases.list_case_comments!(case_record.id, actor: poc) == []
     end

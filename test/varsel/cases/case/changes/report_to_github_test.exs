@@ -199,7 +199,10 @@ defmodule Varsel.Cases.Case.Changes.ReportToGitHubTest do
     assert {:error, %Invalid{errors: [%{field: :repo, message: message}]}} =
              report(case_record, supporter)
 
-    assert message == "was refused by GitHub: Private vulnerability reporting is disabled"
+    assert message ==
+             "was refused: your GitHub account does not have permission to report a vulnerability on " <>
+               "acme/acme_lib (GitHub: Private vulnerability reporting is disabled)"
+
     assert_unlinked(case_record, poc)
   end
 
@@ -216,7 +219,11 @@ defmodule Varsel.Cases.Case.Changes.ReportToGitHubTest do
              report(case_record, supporter)
 
     assert_received {:github, "POST", @draft_path, _auth, _body}
-    assert message == "was refused by GitHub: Resource not accessible by integration"
+
+    assert message ==
+             "was refused: your GitHub account does not have permission to open an advisory on " <>
+               "acme/acme_lib (GitHub: Resource not accessible by integration)"
+
     assert_unlinked(case_record, poc)
   end
 
@@ -237,7 +244,9 @@ defmodule Varsel.Cases.Case.Changes.ReportToGitHubTest do
     assert {:error, %Invalid{errors: [%{field: :repo, message: message}]}} =
              report(case_record, supporter)
 
-    assert message == "is not a repository you can report to on GitHub"
+    assert message ==
+             "is not a repository you can report to on GitHub: it does not exist, or the credential used cannot see it"
+
     assert_unlinked(case_record, poc)
   end
 
@@ -253,7 +262,10 @@ defmodule Varsel.Cases.Case.Changes.ReportToGitHubTest do
     assert {:error, %Invalid{errors: [%{field: :repo, message: message}]}} =
              report(case_record, supporter)
 
-    assert message == "is not a repository where you can open an advisory on GitHub"
+    assert message ==
+             "is not a repository where you can open an advisory on GitHub: it does not exist, " <>
+               "or the credential used cannot see it"
+
     assert_unlinked(case_record, poc)
   end
 

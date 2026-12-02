@@ -15,6 +15,7 @@ defmodule Varsel.Cases.GitHubAdvisory.Fetch do
   """
 
   alias Varsel.Accounts.User
+  alias Varsel.Cases.GitHubAdvisory.Refusal
   alias Varsel.GitHub.Advisories
   alias Varsel.GitHub.Credentials
 
@@ -41,21 +42,27 @@ defmodule Varsel.Cases.GitHubAdvisory.Fetch do
            &Advisories.fetch(owner, repo, ghsa_id, token: &1.token)
          ) do
       {:no_credential, reason} -> {:error, Credentials.message(reason)}
-      {_kind, answer} -> fetched(answer)
+      {kind, answer} -> fetched(answer, by: kind, to: "read the advisory", on: "#{owner}/#{repo}")
     end
   end
 
   def fetch_ref(%{ghsa_id: ghsa_id}, _actor) do
     case Credentials.public_read() do
       {:ok, credential} ->
-        ghsa_id |> Advisories.fetch_global(token: credential.token) |> fetched()
+        ghsa_id
+        |> Advisories.fetch_global(token: credential.token)
+        |> fetched(by: credential.kind, to: "read the advisory", on: "GitHub")
 
       {:error, reason} ->
         {:error, Credentials.message(reason)}
     end
   end
 
-  defp fetched({:ok, advisory}), do: {:ok, advisory}
-  defp fetched(:not_found), do: {:error, "names no advisory you can see on GitHub"}
-  defp fetched({:error, _reason}), do: {:error, "could not be fetched from GitHub"}
+  defp fetched({:ok, advisory}, _attempt), do: {:ok, advisory}
+
+  defp fetched(:not_found, _attempt),
+    do: {:error, "names no advisory you can see on GitHub: it does not exist, or the credential used cannot see it"}
+
+  defp fetched({:error, _reason} = answer, attempt),
+    do: {:error, "could not be fetched from GitHub: #{Refusal.cause(answer, attempt)}"}
 end

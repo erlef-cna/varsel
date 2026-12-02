@@ -5,6 +5,7 @@
 defmodule VarselWeb.VarselLiveTest do
   use VarselWeb.ConnCase, async: true
 
+  import ExUnit.CaptureLog
   import Phoenix.LiveViewTest
 
   alias AshAuthentication.Plug.Helpers, as: AuthPlug
@@ -551,6 +552,45 @@ defmodule VarselWeb.VarselLiveTest do
     assert %DateTime{} = by_id[cve_id].last_synced_at
 
     assert by_id[reserved_cve_id].state == :reserved
+  end
+
+  test "a 'Sync pool' that MITRE refuses says which step failed", %{conn: conn} do
+    poc = register("poc", :poc)
+
+    Req.Test.stub(MitreCveApi, fn conn ->
+      conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"message" => "MITRE is down"})
+    end)
+
+    {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cves")
+
+    lv |> element("button", "Sync pool") |> render_click()
+    render_async(lv, 5000)
+
+    assert has_element?(lv, "#flash-error", "MITRE sync failed while importing published records")
+    refute has_element?(lv, "#flash-error", "Unexpected error")
+    assert has_element?(lv, "button", "Sync pool")
+  end
+
+  test "a 'Sync pool' that crashes shows one fixed line", %{conn: conn} do
+    poc = register("poc", :poc)
+
+    Req.Test.stub(MitreCveApi, fn _conn -> raise "the MITRE stub crashed" end)
+
+    {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cves")
+
+    capture_log(fn ->
+      lv |> element("button", "Sync pool") |> render_click()
+      render_async(lv, 5000)
+    end)
+
+    assert has_element?(
+             lv,
+             "#flash-error",
+             "Unexpected error. The details are in the server log."
+           )
+
+    refute has_element?(lv, "#flash-error", "the MITRE stub crashed")
+    assert has_element?(lv, "button", "Sync pool")
   end
 
   test "the list updates live when a record changes out-of-band", %{conn: conn} do

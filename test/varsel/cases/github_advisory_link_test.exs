@@ -632,8 +632,37 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
       assert {:error, %Invalid{errors: [%{field: :fields, message: message}]}} =
                Cases.push_github_advisory(link, [:title], actor: poc)
 
-      assert message == "was refused by GitHub: Resource not accessible by integration"
+      # A POC's request falls back to the installation token, so the App is
+      # the credential GitHub refused last.
+      assert message ==
+               "was refused: the EEF CNA app does not have permission to update the advisory on " <>
+                 "acme/acme_lib (GitHub: Resource not accessible by integration)"
+
       assert Ash.reload!(link, authorize?: false).title == "Header injection in acme_lib"
+    end
+
+    test "a used-up rate limit is told apart from a missing permission", %{poc: poc, link: link} do
+      GitHubApi.stub(fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("x-ratelimit-remaining", "0")
+        |> Plug.Conn.put_status(403)
+        |> Req.Test.json(%{"message" => "API rate limit exceeded for installation."})
+      end)
+
+      assert {:error, %Invalid{errors: [%{field: :fields, message: message}]}} =
+               Cases.push_github_advisory(link, [:title], actor: poc)
+
+      assert message ==
+               "was refused: the GitHub rate limit of the EEF CNA app is used up. Try again later"
+    end
+
+    test "a GitHub that has an error is stated as such", %{poc: poc, link: link} do
+      stub_refusal(502, %{"message" => "Server Error"})
+
+      assert {:error, %Invalid{errors: [%{field: :fields, message: message}]}} =
+               Cases.push_github_advisory(link, [:title], actor: poc)
+
+      assert message == "failed: GitHub had an error (HTTP 502). Try again later"
     end
 
     test "an advisory GitHub no longer shows the caller is refused", %{poc: poc, link: link} do
@@ -642,7 +671,8 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
       assert {:error, %Invalid{errors: [%{field: :fields, message: message}]}} =
                Cases.push_github_advisory(link, [:title], actor: poc)
 
-      assert message == "was refused: GitHub shows you no such advisory"
+      assert message ==
+               "was refused: GitHub shows no such advisory. It does not exist, or the credential used cannot see it"
     end
 
     test "a POC without a GitHub account pushes as the App", %{link: link} do
@@ -815,6 +845,29 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
 
       assert message ==
                "was refused by GitHub: User 'gone' not found, collaborating_users cannot be modified"
+
+      assert Ash.reload!(link, authorize?: false).advisory == link.advisory
+    end
+
+    test "a credential without the permission is told so", %{poc: poc, link: link, alice: alice} do
+      GitHubApi.stub(fn
+        %{method: "GET"} = conn ->
+          Req.Test.json(conn, hex_advisory())
+
+        conn ->
+          conn
+          |> Plug.Conn.put_status(403)
+          |> Req.Test.json(%{"message" => "Resource not accessible by integration"})
+      end)
+
+      assert {:error, %Invalid{errors: [%{field: :user_id, message: message}]}} =
+               Cases.add_github_advisory_collaborator(link, alice.id, actor: poc)
+
+      # GitHub refused the POC's own token first. The message names the
+      # credential of the last refusal.
+      assert message ==
+               "was refused: the EEF CNA app does not have permission to add #{alice.github_username} " <>
+                 "as a collaborator on acme/acme_lib (GitHub: Resource not accessible by integration)"
 
       assert Ash.reload!(link, authorize?: false).advisory == link.advisory
     end

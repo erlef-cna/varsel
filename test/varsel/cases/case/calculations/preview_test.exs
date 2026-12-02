@@ -916,7 +916,13 @@ defmodule Varsel.Cases.Case.Calculations.PreviewTest do
       dead_case: case_record
     } do
       result = render!(case_record, poc)
-      assert Enum.any?(result.blockers, &(&1 =~ "cannot resolve versions"))
+
+      assert Enum.any?(
+               result.blockers,
+               &(&1 =~
+                   "cannot resolve versions: the host asks for credentials (HTTP 401): " <>
+                     "the repository is not public, or it does not exist at this URL")
+             )
     end
 
     test "declaring it derives the ranges from the stated versions instead", %{

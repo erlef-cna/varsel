@@ -93,7 +93,14 @@ defmodule VarselWeb.CaseRecordLive do
   end
 
   @impl Phoenix.LiveView
-  def handle_async(:preview, {:ok, case_record}, socket) do
+  def handle_async(:preview, {:ok, {:error, error}}, socket) do
+    {:noreply,
+     socket
+     |> assign(preview: nil, validation: nil)
+     |> put_flash(:error, "Rendering failed: #{errors_to_string(error)}")}
+  end
+
+  def handle_async(:preview, {:ok, {:ok, case_record}}, socket) do
     validation =
       case case_record.validation do
         %Ash.NotLoaded{} -> nil
@@ -103,11 +110,11 @@ defmodule VarselWeb.CaseRecordLive do
     {:noreply, assign(socket, preview: case_record.preview, validation: validation)}
   end
 
-  def handle_async(:preview, {:exit, reason}, socket) do
+  def handle_async(:preview, {:exit, _reason}, socket) do
     {:noreply,
      socket
      |> assign(preview: nil, validation: nil)
-     |> put_flash(:error, "Rendering failed: #{Exception.format_exit(reason)}")}
+     |> put_flash(:error, unexpected_error())}
   end
 
   def handle_async(:publish, {:ok, result}, socket) do
@@ -120,8 +127,8 @@ defmodule VarselWeb.CaseRecordLive do
     {:noreply, socket}
   end
 
-  def handle_async(:publish, {:exit, reason}, socket) do
-    {:noreply, put_flash(socket, :error, "Publish failed: #{Exception.format_exit(reason)}")}
+  def handle_async(:publish, {:exit, _reason}, socket) do
+    {:noreply, put_flash(socket, :error, unexpected_error())}
   end
 
   def handle_async(:republish, {:ok, {:ok, _case_record}}, socket) do
@@ -136,19 +143,26 @@ defmodule VarselWeb.CaseRecordLive do
     {:noreply, put_flash(socket, :error, errors_to_string(error))}
   end
 
-  def handle_async(:republish, {:exit, reason}, socket) do
-    {:noreply, put_flash(socket, :error, "Republish failed: #{Exception.format_exit(reason)}")}
+  def handle_async(:republish, {:exit, _reason}, socket) do
+    {:noreply, put_flash(socket, :error, unexpected_error())}
   end
 
-  def handle_async({:diff, tab}, {:ok, lines}, socket) do
+  def handle_async({:diff, tab}, {:ok, {:ok, lines}}, socket) do
     {:noreply, assign(socket, diffs: Map.put(socket.assigns.diffs, tab, lines))}
   end
 
-  def handle_async({:diff, tab}, {:exit, reason}, socket) do
+  def handle_async({:diff, tab}, {:ok, {:error, error}}, socket) do
     {:noreply,
      socket
      |> assign(diffs: Map.delete(socket.assigns.diffs, tab))
-     |> put_flash(:error, "Diff failed: #{Exception.format_exit(reason)}")}
+     |> put_flash(:error, "Diff failed: #{errors_to_string(error)}")}
+  end
+
+  def handle_async({:diff, tab}, {:exit, _reason}, socket) do
+    {:noreply,
+     socket
+     |> assign(diffs: Map.delete(socket.assigns.diffs, tab))
+     |> put_flash(:error, unexpected_error())}
   end
 
   ## ----------------------------------------------------------------- helpers
@@ -162,7 +176,7 @@ defmodule VarselWeb.CaseRecordLive do
       socket
       |> assign(preview: :loading, diffs: %{})
       |> start_async(:preview, fn ->
-        Cases.get_case!(case_record.id, load: load, actor: actor)
+        Cases.get_case(case_record.id, load: load, actor: actor)
       end)
       |> maybe_start_diff()
     else
@@ -201,23 +215,25 @@ defmodule VarselWeb.CaseRecordLive do
     |> start_async({:diff, tab}, fn ->
       # Both sides come from calculations loaded under the actor, so the diff is
       # as authorized as the page load.
-      case_record =
-        Cases.get_case!(case_record.id,
-          load: [:preview, :published_container, :published_osv],
-          actor: actor
-        )
-
-      case tab do
-        :cve ->
-          Diff.lines(
-            case_record.published_container || %{},
-            OwnContainer.get(case_record.preview.cve_record)
-          )
-
-        :osv ->
-          Diff.lines(case_record.published_osv || %{}, case_record.preview.osv_record || %{})
+      with {:ok, case_record} <-
+             Cases.get_case(case_record.id,
+               load: [:preview, :published_container, :published_osv],
+               actor: actor
+             ) do
+        {:ok, diff_lines(tab, case_record)}
       end
     end)
+  end
+
+  defp diff_lines(:cve, case_record) do
+    Diff.lines(
+      case_record.published_container || %{},
+      OwnContainer.get(case_record.preview.cve_record)
+    )
+  end
+
+  defp diff_lines(:osv, case_record) do
+    Diff.lines(case_record.published_osv || %{}, case_record.preview.osv_record || %{})
   end
 
   # An amendment: the backing CVE record already carries this CNA's published

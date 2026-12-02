@@ -22,6 +22,14 @@ defmodule VarselWeb.ViewHelpers do
   end
 
   @doc """
+  What a page says when an async task exits. A failure a task expects comes
+  back as an error and gets its own message, so an exit is a defect. The
+  crash report in the server log holds the details.
+  """
+  @spec unexpected_error() :: String.t()
+  def unexpected_error, do: "Unexpected error. The details are in the server log."
+
+  @doc """
   Formats a timestamp as a plain date, or `placeholder` when there is none.
   """
   @spec format_date(DateTime.t() | nil, String.t()) :: String.t()

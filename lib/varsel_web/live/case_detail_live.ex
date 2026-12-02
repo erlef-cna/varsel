@@ -220,7 +220,7 @@ defmodule VarselWeb.CaseDetailLive do
      socket
      |> assign(refreshing: true)
      |> start_async(:refresh_derivation, fn ->
-       Cases.refresh_case_derivation!(case_record, %{refresh: true}, actor: actor)
+       Cases.refresh_case_derivation(case_record, %{refresh: true}, actor: actor)
      end)}
   end
 
@@ -573,15 +573,22 @@ defmodule VarselWeb.CaseDetailLive do
   end
 
   @impl Phoenix.LiveView
-  def handle_async(:refresh_derivation, {:ok, _case_record}, socket) do
+  def handle_async(:refresh_derivation, {:ok, {:ok, _case_record}}, socket) do
     {:noreply, assign(socket, refreshing: false)}
   end
 
-  def handle_async(:refresh_derivation, {:exit, reason}, socket) do
+  def handle_async(:refresh_derivation, {:ok, {:error, error}}, socket) do
     {:noreply,
      socket
      |> assign(refreshing: false)
-     |> put_flash(:error, "Deriving failed: #{Exception.format_exit(reason)}")}
+     |> put_flash(:error, "Deriving failed: #{errors_to_string(error)}")}
+  end
+
+  def handle_async(:refresh_derivation, {:exit, _reason}, socket) do
+    {:noreply,
+     socket
+     |> assign(refreshing: false)
+     |> put_flash(:error, unexpected_error())}
   end
 
   ## ----------------------------------------------------------------- helpers
