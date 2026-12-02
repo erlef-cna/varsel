@@ -34,29 +34,31 @@ reachable by an attacker the model includes:
   the anonymous / authenticated-user / supporter / POC role boundaries (e.g.
   an anonymous client reading unpublished records, a supporter reaching a case
   they are not assigned to, any non-POC reaching publish authority).
-- Leaking another user's personal data (email, GitHub identity, role) or a
-  case's embargoed content.
+- Leaking another user's personal data (email address, role) or a case's
+  embargoed content.
 - Exposure of secrets or credentials (API keys, tokens, OAuth or signing
   secrets).
-- Stored or reflected XSS, CSRF, or clickjacking on the web surface.
+- Stored or reflected XSS, CSRF, clickjacking, or an open redirect on the web
+  surface.
 - OAuth 2.1 flaws such as scope confusion between the MCP and GraphQL
   surfaces.
+- A server-side request that reaches a non-public address.
 
 **Out of scope** — see `THREAT_MODEL.md` §3 and §9 for the reasoning:
 
 - Anything requiring an already-privileged **POC** account, or database, host,
-  TLS-intercept, or MITRE/GitHub/SMTP-provider access.
-- The `/dev/*` dashboards (mount only under a development compile flag, never
-  in production) and any instance left misconfigured
-  (`TEST_DEPLOYMENT` not set to `false`, `dev_routes` compiled into a release).
-- Denial of service by request volume or oversized payloads — application-level
-  rate limiting and payload caps are the operator's edge responsibility.
-- Outbound requests to a repository URL set on a case — that egress is a
-  bounded POC/assigned-collaborator capability, not an anonymous SSRF, unless
+  private-network, TLS-intercept, or MITRE/GitHub/Hex.pm/SMTP-provider access.
+- The developer tooling and the mock login, which exist only in a build that
+  is not `MIX_ENV=prod`, and any instance left misconfigured
+  (`TEST_DEPLOYMENT` not set to `false`).
+- Denial of service by request volume. A single request that exceeds a bound
+  the threat model lists is in scope.
+- Outbound requests to a public repository URL set on a case — that egress is
+  a bounded POC/assigned-supporter capability, not an anonymous SSRF, unless
   you can trigger it below that privilege.
-- Bugs inside bundled third-party tools (`exgit`, `mdex`, `saxy`, `cvelint`,
-  `exile`),
-  which we address by updating the dependency; report those upstream too.
+- Bugs inside third-party dependencies and tools (such as `exgit`, `mdex`,
+  `lumis`, `cvelint`, `exile`), which we address by updating the dependency;
+  report those upstream too.
 
 If you are unsure whether something is in scope, report it anyway — we would
 rather triage a borderline report than miss a real issue.
