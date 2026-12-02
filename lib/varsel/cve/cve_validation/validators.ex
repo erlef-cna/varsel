@@ -27,6 +27,26 @@ defmodule Varsel.CVE.CveValidation.Validators do
 
   def result(errors), do: struct(Result, %{valid: errors == [], errors: errors})
 
+  # 1 MiB of encoded JSON. The largest published record is under 30 KiB.
+  @default_max_cve_json_bytes 1_048_576
+
+  @doc """
+  Refuses a record whose encoded JSON is larger than the limit, by default
+  1 MiB. Override with
+
+      config :varsel, :max_cve_json_bytes, 2_097_152
+
+  The finding carries the `:schema` source, which every reader of a result
+  shows.
+  """
+  def size_errors(cve_json) do
+    max_bytes = Application.get_env(:varsel, :max_cve_json_bytes, @default_max_cve_json_bytes)
+
+    if Varsel.JSON.encoded_size(cve_json) > max_bytes,
+      do: [error(:schema, nil, "record is too large (limit is #{max_bytes} bytes)")],
+      else: []
+  end
+
   def schema_errors(cve_json) do
     case CveSchema.validate(cve_json) do
       :ok ->
@@ -51,10 +71,38 @@ defmodule Varsel.CVE.CveValidation.Validators do
     end
   end
 
+  # A published record names a handful of packages.
+  @default_max_hex_package_lookups 20
+
+  @doc """
+  Checks each `pkg:hex/...` package of the record at hex.pm, one request per
+  distinct name. A record that names more packages than the limit, by default
+  20, is refused with no request made. Override with
+
+      config :varsel, :max_hex_package_lookups, 50
+  """
   def hex_errors(cve_json) do
-    cve_json
-    |> hex_package_names()
-    |> Enum.flat_map(fn name ->
+    names = hex_package_names(cve_json)
+
+    max_lookups =
+      Application.get_env(:varsel, :max_hex_package_lookups, @default_max_hex_package_lookups)
+
+    if length(names) > max_lookups do
+      [
+        error(
+          :hex,
+          "HEX002",
+          "record names #{length(names)} hex.pm packages, more than the #{max_lookups} one validation checks",
+          "containers.cna.affected"
+        )
+      ]
+    else
+      package_errors(names)
+    end
+  end
+
+  defp package_errors(names) do
+    Enum.flat_map(names, fn name ->
       case HexPm.package_exists?(name) do
         {:ok, true} ->
           []

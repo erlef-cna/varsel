@@ -44,4 +44,54 @@ defmodule Varsel.CVE.CvelintTest do
       end
     end
   end
+
+  describe "a run that misbehaves" do
+    @record %{"cveMetadata" => %{"assignerShortName" => "EEF"}}
+
+    defp script(dir, body) do
+      path = Path.join(dir, "cvelint")
+      File.write!(path, "#!/bin/sh\n" <> body)
+      File.chmod!(path, 0o755)
+      path
+    end
+
+    # The program records its process id before it blocks. The watcher ends
+    # when no process has that id any more.
+    @tag :tmp_dir
+    test "is stopped at the timeout, and the program is gone", %{tmp_dir: dir} do
+      pid_file = Path.join(dir, "pid")
+      bin = script(dir, ~s(echo $$ > "#{pid_file}"\nexec sleep 600\n))
+
+      assert {:error, [{nil, message, nil}]} = Cvelint.lint(@record, bin: bin, timeout: 2_000)
+      assert message == "cvelint did not finish within 2000 ms"
+
+      os_pid = pid_file |> File.read!() |> String.trim()
+
+      watcher =
+        Port.open({:spawn_executable, System.find_executable("sh")}, [
+          :exit_status,
+          args: ["-c", ~s(while kill -0 "$0" 2>/dev/null; do sleep 0.05; done), os_pid]
+        ])
+
+      assert_receive {^watcher, {:exit_status, 0}}, 10_000
+    end
+
+    @tag :tmp_dir
+    test "is refused when its report is larger than the limit", %{tmp_dir: dir} do
+      bin = script(dir, "cat > /dev/null\nhead -c 4096 /dev/zero\n")
+
+      assert {:error, [{nil, message, nil}]} =
+               Cvelint.lint(@record, bin: bin, max_output_bytes: 1024)
+
+      assert message == "cvelint produced a report larger than 1024 bytes"
+    end
+
+    @tag :tmp_dir
+    test "is reported when its output is no report", %{tmp_dir: dir} do
+      bin = script(dir, "cat > /dev/null\necho nonsense\n")
+
+      assert {:error, [{nil, "cvelint produced no readable report", nil}]} =
+               Cvelint.lint(@record, bin: bin)
+    end
+  end
 end

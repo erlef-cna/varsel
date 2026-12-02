@@ -178,6 +178,65 @@ defmodule Varsel.CVE.CveValidationTest do
     assert %{valid: true, errors: []} = CVE.validate_cve_record_eef!(record)
   end
 
+  describe "the bounds of one call" do
+    test "a record over the size limit is refused by every validator, with none run" do
+      user = Varsel.Fixtures.register_user("cve_validation_user")
+
+      # 1 MiB is the default limit. The cvelint and hex.pm validators would
+      # report this record if they ran.
+      oversized =
+        @valid_cve_json
+        |> put_in(["containers", "cna", "x_padding"], String.duplicate("a", 1_048_576))
+        |> put_in(["containers", "cna", "affected", Access.at(0), "packageURL"], "pkg:hex/absent")
+
+      for validate <- [
+            &CVE.validate_cve_record!/2,
+            &CVE.validate_cve_record_schema!/2,
+            &CVE.validate_cve_record_cvelint!/2,
+            &CVE.validate_cve_record_hex_packages!/2,
+            &CVE.validate_cve_record_eef!/2
+          ] do
+        assert %{valid: false, errors: [%{source: :schema, code: nil, message: message}]} =
+                 validate.(oversized, actor: user)
+
+        assert message == "record is too large (limit is 1048576 bytes)"
+      end
+    end
+
+    test "a record that names more packages than the lookup limit is refused, with none looked up" do
+      user = Varsel.Fixtures.register_user("cve_validation_user")
+
+      # 20 is the default limit. Without the limit each absent package would
+      # be a HEX001 finding.
+      affected = for index <- 1..21, do: %{"packageURL" => "pkg:hex/absent_#{index}"}
+      record = put_in(@valid_cve_json, ["containers", "cna", "affected"], affected)
+
+      assert %{valid: false, errors: [%{source: :hex, code: "HEX002", message: message}]} =
+               CVE.validate_cve_record_hex_packages!(record, actor: user)
+
+      assert message ==
+               "record names 21 hex.pm packages, more than the 20 one validation checks"
+    end
+
+    test "a record at the lookup limit is looked up" do
+      user = Varsel.Fixtures.register_user("cve_validation_user")
+
+      affected = for index <- 1..20, do: %{"packageURL" => "pkg:hex/absent_#{index}"}
+      record = put_in(@valid_cve_json, ["containers", "cna", "affected"], affected)
+
+      assert %{valid: false, errors: errors} =
+               CVE.validate_cve_record_hex_packages!(record, actor: user)
+
+      assert Enum.map(errors, & &1.code) == List.duplicate("HEX001", 20)
+    end
+
+    test "a role-less user validates a normal record" do
+      user = Varsel.Fixtures.register_user("cve_validation_user")
+
+      assert %{valid: true, errors: []} = CVE.validate_cve_record!(@valid_cve_json, actor: user)
+    end
+  end
+
   test "cvelint findings are reported" do
     # E004: descriptions must not have leading or trailing whitespace
     invalid =

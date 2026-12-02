@@ -8,7 +8,8 @@ defmodule Varsel.CVE.CveValidation.Actions.Validate do
   `Varsel.CVE.CveValidation.Result`.
 
   The `:validator` option names which validator to run, so all five
-  validation actions share one implementation.
+  validation actions share one implementation. A record over the size limit
+  is refused before any validator runs.
   """
 
   use Ash.Resource.Actions.Implementation
@@ -20,14 +21,16 @@ defmodule Varsel.CVE.CveValidation.Actions.Validate do
     cve_json = input.arguments.cve_json
 
     errors =
-      case Keyword.fetch!(opts, :validator) do
-        :all -> Validators.errors(cve_json)
-        :schema -> Validators.schema_errors(cve_json)
-        :cvelint -> Validators.cvelint_errors(cve_json)
-        :hex -> Validators.hex_errors(cve_json)
-        :eef -> Validators.eef_errors(cve_json)
+      with [] <- Validators.size_errors(cve_json) do
+        validate(Keyword.fetch!(opts, :validator), cve_json)
       end
 
     {:ok, Validators.result(errors)}
   end
+
+  defp validate(:all, cve_json), do: Validators.errors(cve_json)
+  defp validate(:schema, cve_json), do: Validators.schema_errors(cve_json)
+  defp validate(:cvelint, cve_json), do: Validators.cvelint_errors(cve_json)
+  defp validate(:hex, cve_json), do: Validators.hex_errors(cve_json)
+  defp validate(:eef, cve_json), do: Validators.eef_errors(cve_json)
 end

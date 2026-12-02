@@ -4,11 +4,18 @@
 
 defmodule Varsel.JSON do
   @moduledoc """
-  JSON decoding that takes either a whole binary or a stream of chunks.
+  JSON decoding that takes either a whole binary or a stream of chunks, and
+  the encoded size of a term.
   """
 
   # Elixir's `JSON` passes the same mapping; `:json`'s own default is `:null`.
   @decoders %{null: nil}
+
+  @doc """
+  The size in bytes of `term` encoded as JSON.
+  """
+  @spec encoded_size(term()) :: non_neg_integer()
+  def encoded_size(term), do: term |> Jason.encode_to_iodata!() |> IO.iodata_length()
 
   @doc """
   Decodes a JSON document given whole or as a stream of binary chunks.
