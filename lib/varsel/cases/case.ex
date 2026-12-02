@@ -767,6 +767,8 @@ defmodule Varsel.Cases.Case do
       change transition_state(:publishing)
       change Varsel.Cases.Case.Changes.DefaultDatePublic
       change PublishToCveRecord
+      change set_attribute(:record_drift, nil)
+      change set_attribute(:drift_checked_at, nil)
     end
 
     update :republish do

@@ -427,4 +427,20 @@ defmodule Varsel.Cases.Case.Changes.CheckDriftTest do
       refute Cases.can_republish_case?(poc, draft, validate?: true)
     end
   end
+
+  test "publishing a reopened case clears its drift", %{poc: poc, case_record: case_record} do
+    case_record = stale_title(case_record)
+    assert case_record.record_drift == :drifted
+
+    published =
+      case_record
+      |> Cases.reopen_case!(actor: poc)
+      |> Cases.request_case_review!(actor: poc)
+      |> Cases.approve_case!(actor: poc)
+      |> Cases.publish_case!(actor: poc)
+
+    assert published.state == :publishing
+    assert published.record_drift == nil
+    assert published.drift_checked_at == nil
+  end
 end
