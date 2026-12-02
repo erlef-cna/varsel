@@ -21,6 +21,8 @@ defmodule Varsel.Cases.Derivation.GitRepoTest do
   alias Exgit.ObjectStore
   alias Exgit.RefStore
   alias Varsel.Cases.Derivation.GitRepo
+  alias Varsel.Cases.Derivation.GitRepo.Server
+  alias Varsel.Test.StubResolver
 
   @person "Test <test@example.com> 1700000000 +0000"
 
@@ -155,6 +157,68 @@ defmodule Varsel.Cases.Derivation.GitRepoTest do
 
   defp restore_env(key, nil), do: Application.delete_env(:varsel, key)
   defp restore_env(key, value), do: Application.put_env(:varsel, key, value)
+
+  defp put_env(key, value) do
+    prev = Application.get_env(:varsel, key)
+    Application.put_env(:varsel, key, value)
+    on_exit(fn -> restore_env(key, prev) end)
+  end
+
+  describe "the bounds on the server process" do
+    @stalled "https://stalled.example/acme/lib"
+
+    # The lookup of the stalled host never answers, so the server stays
+    # blocked in its build the way it does on a remote that keeps sending.
+    defp stall_host do
+      put_env(:dns_resolver, StubResolver)
+      StubResolver.stub(%{"stalled.example" => :never})
+      on_exit(&StubResolver.clear/0)
+    end
+
+    test "a build that runs past the work timeout fails the call" do
+      stall_host()
+      put_env(:git_work_timeout, 100)
+
+      assert {:error, :resource_limit_exceeded} = GitRepo.all_tags(@stalled)
+    end
+
+    test "a server that runs past the work timeout is killed" do
+      stall_host()
+      put_env(:git_work_timeout, 100)
+
+      pid = start_supervised!({Server, @stalled})
+      ref = Process.monitor(pid)
+
+      assert_receive {:DOWN, ^ref, :process, ^pid, :killed}, 2_000
+    end
+
+    test "a build that outgrows the memory limit fails the call", %{url: url} do
+      put_env(:git_max_heap_bytes, 32_768)
+
+      assert {:error, :resource_limit_exceeded} = GitRepo.all_tags(url)
+    end
+
+    test "a server that outgrows the memory limit is killed", %{url: url} do
+      put_env(:git_max_heap_bytes, 32_768)
+
+      pid = start_supervised!({Server, url})
+      ref = Process.monitor(pid)
+
+      assert_receive {:DOWN, ^ref, :process, ^pid, :killed}, 1_000
+    end
+
+    test "a killed server leaves the server of another repository alone", %{url: url} do
+      assert {:ok, tags} = GitRepo.all_tags(url)
+      assert [{pid, _value}] = Registry.lookup(@registry, url)
+
+      stall_host()
+      put_env(:git_work_timeout, 100)
+      assert {:error, :resource_limit_exceeded} = GitRepo.all_tags(@stalled)
+
+      assert {:ok, ^tags} = GitRepo.all_tags(url)
+      assert [{^pid, _value}] = Registry.lookup(@registry, url)
+    end
+  end
 
   # INT-004 regression: commits and tags pushed after the first scan must
   # become visible on BOTH query paths at once — memoized answers may never
