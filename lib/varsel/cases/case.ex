@@ -345,6 +345,22 @@ defmodule Varsel.Cases.Case do
                  required?: false
     end
 
+    read :merge_targets do
+      description "Lists the open cases the actor may merge the given case into, most recently updated first."
+
+      argument :case_id, :uuid do
+        allow_nil? false
+        description "The case to merge."
+      end
+
+      filter expr(
+               id != ^arg(:case_id) and state not in [:closed, :merged] and
+                 can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role))
+             )
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
     read :list_drifted do
       description "Lists published cases whose current render differs from their published records or can no longer be published."
       filter expr(state == :published and record_drift in [:drifted, :blocked, :failed])
@@ -1000,10 +1016,11 @@ defmodule Varsel.Cases.Case do
 
     update :merge do
       description """
-      POC folds a case that is not accepted yet into another case that covers
-      the same finding. The other case then cites this case's reports and
-      gives access to everyone on this case. This case ends as :merged and
-      points at the other case, and its own invites are withdrawn.
+      A POC, or a supporter assigned to both cases, folds a case that is not
+      accepted yet into another case that covers the same finding. The other
+      case then cites this case's reports and gives access to everyone on
+      this case. This case ends as :merged and points at the other case, and
+      its own invites are withdrawn.
       """
 
       accept []
@@ -1157,9 +1174,13 @@ defmodule Varsel.Cases.Case do
       authorize_if actor_attribute_equals(:role, :supporter)
     end
 
-    # The merge's own policy decided on both cases.
+    # The merge's own policy decided on the merged case alone. This row is the
+    # case that takes over, and the listener runs as the merge's actor.
     policy action(:absorb_merged) do
-      authorize_if signal_in(Signals, :case_merged)
+      forbid_unless signal_in(Signals, :case_merged)
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless actor_attribute_equals(:role, :supporter)
+      authorize_if expr(can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     # Withdrawal belongs to the reporter alone. A POC rejects instead.

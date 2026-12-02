@@ -5,6 +5,7 @@
 defmodule Varsel.Cases.CaseTriageTest do
   use Varsel.DataCase, async: true
 
+  alias Ash.Error.Forbidden
   alias Ash.Error.Invalid
   alias Varsel.Cases
   alias Varsel.Cases.Case
@@ -12,6 +13,7 @@ defmodule Varsel.Cases.CaseTriageTest do
   alias Varsel.Cases.VulnerabilityReport
   alias Varsel.Fixtures
   alias Varsel.HexPm
+  alias Varsel.Predisclosure
   alias Varsel.Service
 
   require Ash.Query
@@ -339,7 +341,7 @@ defmodule Varsel.Cases.CaseTriageTest do
     test "the takeover runs only through the merge", %{poc: poc, case: case_record} do
       target = Fixtures.open_case(poc, %{title: "Same finding"})
 
-      assert {:error, %Ash.Error.Forbidden{}} =
+      assert {:error, %Forbidden{}} =
                target
                |> Ash.Changeset.for_update(:absorb_merged, %{source_case_id: case_record.id}, actor: poc)
                |> Ash.update()
@@ -365,6 +367,94 @@ defmodule Varsel.Cases.CaseTriageTest do
       target = Ash.load!(target, [:vulnerability_reports, :assignments], authorize?: false)
       assert [_report] = target.vulnerability_reports
       assert reporter.id in Enum.map(target.assignments, & &1.user_id)
+    end
+
+    test "a supporter does not merge into a case they only read through a list", %{poc: poc} do
+      supporter = Fixtures.register_user("triage_list_supporter", :supporter)
+      list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+      Predisclosure.subscribe_to_predisclosure_list!(list.id, supporter.id, actor: poc)
+      target = Fixtures.open_case(poc, %{title: "Shared before disclosure"})
+      Cases.set_case_predisclosure_lists!(target, [list.id], actor: poc)
+
+      own =
+        Cases.submit_vulnerability_report!(
+          %{
+            report_json: %{"report" => "Bad."},
+            summary: "Same finding",
+            confirms_criteria: true,
+            confirms_in_scope: true
+          },
+          actor: supporter
+        )
+
+      assert {:ok, _target} = Cases.get_case(target.id, actor: supporter)
+
+      assert {:error, %Forbidden{}} = Cases.merge_case(own, target.id, actor: supporter)
+
+      assert %{state: :submitted, merged_into_id: nil} = Ash.reload!(own, authorize?: false)
+
+      target = Ash.load!(target, [:vulnerability_reports, :assignments], authorize?: false)
+      assert [] = target.vulnerability_reports
+      refute supporter.id in Enum.map(target.assignments, & &1.user_id)
+      refute Cases.can_edit_case?(supporter, target, %{title: "Mine now"}, validate?: true)
+    end
+
+    test "a list subscriber without a role merges nothing", %{poc: poc, case: case_record} do
+      subscriber = Fixtures.register_user("triage_list_subscriber")
+      list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+      Predisclosure.subscribe_to_predisclosure_list!(list.id, subscriber.id, actor: poc)
+      target = Fixtures.open_case(poc, %{title: "Shared before disclosure"})
+      Cases.set_case_predisclosure_lists!(target, [list.id], actor: poc)
+      Cases.set_case_predisclosure_lists!(case_record, [list.id], actor: poc)
+
+      case_record = Cases.get_case!(case_record.id, actor: subscriber)
+
+      assert {:error, %Forbidden{}} =
+               Cases.merge_case(case_record, target.id, actor: subscriber)
+
+      assert %{state: :submitted, merged_into_id: nil} =
+               Ash.reload!(case_record, authorize?: false)
+
+      assert %{assignments: [_poc]} = Ash.load!(target, [:assignments], authorize?: false)
+    end
+
+    test "a supporter does not merge into a case they cannot read", %{poc: poc, case: case_record} do
+      supporter = Fixtures.register_user("triage_supporter", :supporter)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+      target = Fixtures.open_case(poc, %{title: "Not theirs"})
+
+      case_record = Ash.reload!(case_record, authorize?: false)
+
+      assert {:error, %Invalid{}} = Cases.merge_case(case_record, target.id, actor: supporter)
+
+      assert %{state: :submitted, merged_into_id: nil} =
+               Ash.reload!(case_record, authorize?: false)
+
+      assert %{assignments: [_poc]} = Ash.load!(target, [:assignments], authorize?: false)
+    end
+
+    test "the merge targets are the open cases the actor works", %{poc: poc, case: case_record} do
+      supporter = Fixtures.register_user("triage_supporter", :supporter)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+
+      worked = Fixtures.open_case(poc, %{title: "Worked"})
+      Cases.assign_case_user!(%{case_id: worked.id, user_id: supporter.id}, actor: poc)
+
+      closed = Fixtures.open_case(poc, %{title: "Closed"})
+      Cases.assign_case_user!(%{case_id: closed.id, user_id: supporter.id}, actor: poc)
+      Cases.close_case!(closed, %{}, actor: poc)
+
+      list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+      Predisclosure.subscribe_to_predisclosure_list!(list.id, supporter.id, actor: poc)
+      shared = Fixtures.open_case(poc, %{title: "Shared before disclosure"})
+      Cases.set_case_predisclosure_lists!(shared, [list.id], actor: poc)
+
+      assert [%{id: worked_id}] = Cases.list_merge_targets!(case_record.id, actor: supporter)
+      assert worked_id == worked.id
+
+      assert case_record.id
+             |> Cases.list_merge_targets!(actor: poc)
+             |> MapSet.new(& &1.id) == MapSet.new([worked.id, shared.id])
     end
 
     test "the target cites the reports and takes the people", %{

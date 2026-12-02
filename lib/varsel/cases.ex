@@ -417,6 +417,7 @@ defmodule Varsel.Cases do
       define :reject_case, action: :reject
       define :withdraw_case, action: :withdraw
       define :merge_case, action: :merge, args: [:into_case_id]
+      define :list_merge_targets, action: :merge_targets, args: [:case_id]
       define :split_case, action: :split, args: [:source_case_id]
     end
 
