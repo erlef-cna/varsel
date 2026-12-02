@@ -845,9 +845,9 @@ so an upstream bug in them is reachable through Varsel:
   metadata document at whatever URL an anonymous caller presents as a CIMD
   `client_id` (§6).
 
-`saxy` is fed only trusted or fixed-host data, so its surface is not
-attacker-reachable. This list informs the priority of a dependency bump. It
-does not change the disposition.
+`saxy` parses only catalog data from fixed hosts. It writes the feeds and the
+sitemap as an encoder (`P-XML`). This list informs the priority of a
+dependency bump. It does not change the disposition.
 
 ---
 
@@ -859,35 +859,33 @@ does not change the disposition.
 | --- | --- | --- | --- |
 | **Anonymous internet client.** The primary adversary for the read surface and the auth surface. | Sends arbitrary HTTP to every public route, attempts auth, reads published data, registers an OAuth client. | Any non-public read. Any other write. | Reading unpublished records. Reaching a non-public address through the CIMD fetch. Redirecting a victim after sign-in. |
 | **Authenticated user (no CNA role).** The primary adversary for report intake and the token/OAuth surface. | Everything the anonymous client can do. Submits vulnerability reports (arbitrary `report_json`) and manages their own API keys. | A role. A case that no assignment or list of theirs covers. | Privilege escalation to supporter/POC, reading other users' data (reports, cases, PII), forging another reporter's identity, storing more than the report bounds allow. |
-| **Malicious / compromised supporter.** A CNA collaborator. | Opens cases. On assigned cases edits content, including `repo_url` to drive server-side git egress (§4), resolves proposals, reopens, and takes a CVE ID. | A case they are not assigned to. A way to promote or assign themselves. A named or withheld CVE ID. | Reaching cases they are *not* assigned to, self-promotion, self-assignment, taking a named or withheld CVE ID rather than the next free one, and abusing `repo_url` for SSRF-style egress. |
-| **Malicious / compromised assigned collaborator.** An authenticated user with **no role** whom someone has assigned to a case, or a POC has subscribed to a pre-disclosure list that holds it. The intended shape for an outside reporter or vendor contact. | Reads that case, proposes changes to it, comments and reacts. | A direct write to the case. The resolution of a proposal. Any other case. | Writing to the case directly rather than proposing, resolving their own proposal, and reaching any other case. |
+| **Malicious / compromised supporter.** A CNA collaborator. | Opens cases. On assigned cases edits content, including `repo_url` to drive server-side git egress (§4), resolves proposals, reopens, and takes a CVE ID. | A case they are not assigned to. A way to promote or assign themselves. A named or withheld CVE ID. | Reaching cases they are not assigned to, self-promotion, self-assignment, taking a named or withheld CVE ID in place of the next free one, and abusing `repo_url` for SSRF-style egress. |
+| **Malicious / compromised assigned collaborator.** An authenticated user with no role whom someone has assigned to a case, or a POC has subscribed to a pre-disclosure list that holds it. The intended shape for an outside reporter or vendor contact. | Reads that case, proposes changes to it, comments and reacts. | A direct write to the case. The resolution of a proposal. Any other case. | Writing to the case directly, resolving their own proposal, and reaching any other case. |
 | **Byzantine OAuth client (MCP/GraphQL).** A registered OAuth 2.1 client (DCR and CIMD are enabled). | Presents a bearer token, bounded by the token's resource and scope (`mcp` vs `gql`, enforced per surface) and the underlying user's role. | The other surface. More than the user's role. | Using a token minted for one surface on another (`P-OAUTH-AUD`), or exceeding the user's role (Ash policies). |
-| **Whoever controls a repository a case names.** A POC or assignee chooses the `repo_url`. The *contents* at that URL belong to whoever runs it, who need not hold a role here. | The repository contents that derivation reads. | The choice of *which* host is reached. That stays a POC/assignee action (§4). | Exhausting the deriving node with a hostile commit graph (bounded per derivation, §8), feeding `exgit` malformed git data (§6b), or moving release tags to change the affected versions a case derives. |
+| **Whoever controls a repository a case names.** A POC or assignee chooses the `repo_url`. The contents at that URL belong to whoever runs it, who need not hold a role here. | The repository contents that derivation reads. | The choice of which host is reached. That stays a POC/assignee action (§4). | Exhausting the deriving node with a hostile commit graph (bounded per derivation, `P-BOUNDS`), feeding `exgit` malformed git data (§6b), or moving release tags to change the affected versions a case derives. |
 | **Whoever may comment on a linked GitHub advisory.** They need no account here. | The content of a comment that the poll stores on the case. | Anything beyond that comment. | Markup injection into the case page, or misleading the case's readers. |
 
 **Explicitly out of scope:**
 
-- **A POC.** Trusted CNA operator; being a POC *is* the top of the trust
-  model. A malicious POC has already won (they can publish to MITRE directly).
+- **A POC.** The trusted CNA operator at the top of the trust model (§3). A
+  malicious POC can publish to MITRE directly.
 - **Anyone who controls the MITRE API, the GitHub or Hex.pm IdP, or the SMTP
-  relay.** These are trusted integration partners; compromising them is out of
-  layer. Two consequences follow, and both are load-bearing:
-  - **A provider's `sub` is the account key.** For Hex.pm that subject is the
-    **username**: Hex.pm exposes no numeric id, and offers no way to rename an
-    account, so the username is the stable identifier available. Should
-    Hex.pm ever add renaming, or re-issue a deleted account's name, the
-    identity row would silently re-point and whoever took the name would sign
-    in as the original account — the app cannot detect that on its own. This
-    is a property of the provider we rely on, so a report resting on it is
-    escalated rather than closed.
-  - **Email never selects an account.** Neither provider's address is trusted
-    as verified, so an address is only ever a notification target — and only
-    while a linked identity still reports it. An identity change (a provider
-    reporting a new address, or an unlink) that leaves the chosen address
-    unattested re-points it to an address a remaining identity reports, or
-    clears it; a stale address never keeps receiving mail, and never squats on
-    the uniqueness that would block the account that legitimately holds it
-    next (`reconcile_user_notification_email.ex`).
+  relay.** These are trusted integration partners, and compromising them is
+  out of layer. Two consequences follow:
+  - **A provider's `sub` is the account key** (`P-IDENTITY`). For Hex.pm that
+    subject is the username. Hex.pm exposes no numeric id and offers no way
+    to rename an account, so the username is the stable identifier available.
+    If Hex.pm ever adds renaming, or re-issues a deleted account's name, the
+    identity row would silently re-point, and whoever took the name would
+    sign in as the original account. The app cannot detect that on its own.
+    A report that rests on this provider property is escalated, not closed
+    (§13).
+  - **Email never selects an account** (`P-IDENTITY`). Neither provider's
+    address is trusted as verified, so an address is only a notification
+    target, and only while a linked identity still reports it (`P-MAIL`). A
+    stale address never keeps receiving mail. It also never holds the
+    uniqueness that would block the account that legitimately holds the
+    address next.
 - **An attacker with database, host or private-network access.** Beneath the
   app's boundary (§3).
 - **A holder of a hex.pm intake signing key.** The key set is trusted
@@ -895,8 +893,8 @@ does not change the disposition.
 - **A network attacker without TLS-break capability.** TLS is assumed intact
   (terminated at the edge).
 
-There is **no plugin author** actor (no plugin surface) and **no co-tenant**
-actor (single-tenant); both are N/A rather than in/out.
+There is no plugin author actor (no plugin surface) and no co-tenant actor
+(single-tenant). Both are N/A, not in or out of scope.
 
 ---
 
@@ -1276,7 +1274,8 @@ none of the authorization properties, by construction rather than by defect.
    console. An invite email holds the invited handle and a sign-in link. A
    user's notification address is one that a linked identity reports. An
    identity change that leaves it unattested moves it to an address a
-   remaining identity reports, or clears it (§7).
+   remaining identity reports, or clears it (§7). Such a change is a provider
+   that reports a new address, or an unlink.
    - *Violation symptom:* an email contains case or report content, or a
      notification goes to an address that no linked identity of the account
      reports.
