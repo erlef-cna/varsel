@@ -91,7 +91,11 @@ defmodule Varsel.Accounts.UserIdentity do
     # Identities are hard-deleted when a user disconnects a provider
     reference_source? false
     belongs_to_actor :user, User, domain: Varsel.Accounts
-    version_extensions extensions: [Varsel.Accounts.VersionActorReference]
+
+    version_extensions extensions: [
+                         Varsel.Accounts.VersionActorReference,
+                         Varsel.AuditTrail.VersionRetention
+                       ]
   end
 
   actions do
