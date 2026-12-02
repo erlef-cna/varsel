@@ -789,49 +789,17 @@ prioritization of a dependency bump; it does not change the disposition.
 
 ## 7. Adversary model
 
-- **Anonymous internet client.** Can send arbitrary HTTP to every public
-  route, attempt auth, and read published data. Cannot reach any non-public
-  read or any write. The primary in-scope adversary for the read surface and
-  the auth surface.
-- **Authenticated user (no CNA role).** Everything the anonymous client can
-  do, plus: submit vulnerability reports (arbitrary `report_json`) and manage
-  their own API keys. The primary in-scope adversary for report intake and
-  the token/OAuth surface. Assumed to try: privilege escalation to
-  supporter/POC, reading other users' data (reports, cases, PII), forging
-  another reporter's identity, storing more than the report bounds allow.
-- **Malicious / compromised supporter.** A CNA collaborator. Can open cases,
-  and on assigned cases edit content — including setting `repo_url` to drive
-  server-side git egress (§4) — resolve proposals, reopen, and take a CVE ID.
-  Assumed to try: reaching cases they are *not* assigned to, self-promotion,
-  self-assignment (blocked — a supporter adds people only to a case they are
-  already assigned to), taking a
-  named or withheld CVE ID rather than the next free one, and abusing
-  `repo_url` for SSRF-style egress. **In scope** as a distinct actor.
-- **Malicious / compromised assigned collaborator.** An authenticated user
-  with **no role** whom a POC has assigned to a case, or subscribed to a
-  pre-disclosure list that holds it — the intended shape for an outside
-  reporter or vendor contact. Can read that case, propose changes
-  to it, comment and react. Assumed to try: writing to the case directly rather than
-  proposing, resolving their own proposal, and reaching any other case.
-  **In scope** as a distinct actor.
-- **Byzantine OAuth client (MCP/GraphQL).** A registered OAuth 2.1 client
-  (DCR and CIMD are enabled) presenting a bearer token. Bounded by the token's
-  resource and scope (`mcp` vs `gql`, enforced per surface) and the underlying
-  user's role. Assumed to try: using a token minted for one surface on another
-  (blocked by audience and scope checks, `P-OAUTH-AUD`), or exceeding the user's role
-  (blocked by Ash policies). **In scope.**
-- **Whoever controls a repository a case names.** A POC or assignee chooses
-  the `repo_url`, but the *contents* at that URL belong to whoever runs it,
-  who need not be either. So this actor reaches derivation without holding
-  any role here. Assumed to try: exhausting the deriving node with a hostile
-  commit graph (bounded per derivation, §8), feeding `exgit` malformed git
-  data (§6b), or moving release tags to change the affected versions a case
-  derives. **In scope**, at repository-contents privilege only — choosing
-  *which* host is reached stays a POC/assignee action (§4).
-- **Whoever may comment on a linked GitHub advisory.** The poll stores their
-  comment on the case, and they need no account here. Assumed to try: markup
-  injection into the case page, or misleading the case's readers. **In
-  scope**, at comment-content privilege only.
+**In scope:**
+
+| Actor | Holds | Does not hold | Assumed to try |
+| --- | --- | --- | --- |
+| **Anonymous internet client.** The primary adversary for the read surface and the auth surface. | Sends arbitrary HTTP to every public route, attempts auth, reads published data, registers an OAuth client. | Any non-public read. Any other write. | Reading unpublished records. Reaching a non-public address through the CIMD fetch. Redirecting a victim after sign-in. |
+| **Authenticated user (no CNA role).** The primary adversary for report intake and the token/OAuth surface. | Everything the anonymous client can do. Submits vulnerability reports (arbitrary `report_json`) and manages their own API keys. | A role. A case that no assignment or list of theirs covers. | Privilege escalation to supporter/POC, reading other users' data (reports, cases, PII), forging another reporter's identity, storing more than the report bounds allow. |
+| **Malicious / compromised supporter.** A CNA collaborator. | Opens cases. On assigned cases edits content, including `repo_url` to drive server-side git egress (§4), resolves proposals, reopens, and takes a CVE ID. | A case they are not assigned to. A way to promote or assign themselves. A named or withheld CVE ID. | Reaching cases they are *not* assigned to, self-promotion, self-assignment, taking a named or withheld CVE ID rather than the next free one, and abusing `repo_url` for SSRF-style egress. |
+| **Malicious / compromised assigned collaborator.** An authenticated user with **no role** whom someone has assigned to a case, or a POC has subscribed to a pre-disclosure list that holds it. The intended shape for an outside reporter or vendor contact. | Reads that case, proposes changes to it, comments and reacts. | A direct write to the case. The resolution of a proposal. Any other case. | Writing to the case directly rather than proposing, resolving their own proposal, and reaching any other case. |
+| **Byzantine OAuth client (MCP/GraphQL).** A registered OAuth 2.1 client (DCR and CIMD are enabled). | Presents a bearer token, bounded by the token's resource and scope (`mcp` vs `gql`, enforced per surface) and the underlying user's role. | The other surface. More than the user's role. | Using a token minted for one surface on another (`P-OAUTH-AUD`), or exceeding the user's role (Ash policies). |
+| **Whoever controls a repository a case names.** A POC or assignee chooses the `repo_url`. The *contents* at that URL belong to whoever runs it, who need not hold a role here. | The repository contents that derivation reads. | The choice of *which* host is reached. That stays a POC/assignee action (§4). | Exhausting the deriving node with a hostile commit graph (bounded per derivation, §8), feeding `exgit` malformed git data (§6b), or moving release tags to change the affected versions a case derives. |
+| **Whoever may comment on a linked GitHub advisory.** They need no account here. | The content of a comment that the poll stores on the case. | Anything beyond that comment. | Markup injection into the case page, or misleading the case's readers. |
 
 **Explicitly out of scope:**
 
@@ -859,10 +827,6 @@ prioritization of a dependency bump; it does not change the disposition.
 - **An attacker with database or host access.** Beneath the app's boundary.
 - **A network attacker without TLS-break capability.** TLS is assumed intact
   (terminated at the edge).
-
-The in/out-of-scope actor boundaries above — supporter in scope (including
-reaching *other* cases and self-promotion), POC out of scope as the top of
-trust — are maintainer-confirmed.
 
 There is **no plugin author** actor (no plugin surface) and **no co-tenant**
 actor (single-tenant); both are N/A rather than in/out.
