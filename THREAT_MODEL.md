@@ -78,6 +78,7 @@ but shared/self-hosted operation is not a supported deployment shape today.
 - The public consumes published CVE/OSV/CWE/CAPEC data **anonymously** over
   HTML pages, JSON feeds and Atom/RSS. The same data is also queryable over
   GraphQL and MCP, which **require a login** via an API key or an OAuth token.
+  `/gql` also takes a session token as a bearer.
   (`README.md`, `router.ex`, `graphql_socket.ex`)
 
 **Deployment context.** A public-facing web service behind TLS on Fly.io,
@@ -347,7 +348,8 @@ daily job deletes each version one month after it was written.
 
 **The websocket carries the same login requirement as `/gql`.** A socket has
 no `conn`, so `/ws/gql` authenticates the connection itself in `connect/3`,
-from credentials in the connect params. The resolved actor is put into the
+from an API key or an OAuth token in the connect params. It does not take a
+session token. The resolved actor is put into the
 Absinthe context, so policies apply to socket-borne documents as they do to
 posted ones. (`graphql_socket.ex`, `endpoint.ex`)
 
@@ -622,7 +624,7 @@ from controlling only its size.
 | GitHub OAuth | `user_info` (sub, preferred_username, name, email) | data | IdP-supplied, verified by GitHub | Stored as `github_id/handle/name/email`; `handle` later in a client-side `img`/link |
 | Hex.pm OAuth | `user_info` (username as `sub`, email) | data | IdP-supplied by Hex.pm | Identity keyed on the **username**, since Hex.pm exposes no numeric id and offers no way to rename an account (§7). Email is opt-in-public there, so it is usually absent and is never used to match an account |
 | Account linking | `:strategy` path segment; `linking_from_user_id` **from the session** | data | Any authenticated user | Names the account by id from the signed session, not from `current_user`. Linking an identity another account already owns is refused (`resolve_oauth_identity.ex`) |
-| `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | **Yes — anonymous** | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address, refuses redirects, and caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b). Rows unused for 30 days are expunged (`oauth_client.ex`) |
+| `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | **Yes — anonymous** | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address, refuses redirects, and caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b). A row last used more than 30 days ago is expunged. A row that was never used is not (the library's `expunge_expired` action) |
 | Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | **Yes — anonymous**; anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute **path** (property 17); a value that fails is dropped, not rewritten (`return_path.ex`) |
 | MCP/GraphQL tool args | per tool | data | audience- and scope-gated bearer (mcp/gql) + role policy | Same Ash actions as above; no separate trust level |
 
@@ -716,8 +718,11 @@ so injected script/handlers are stripped at the source. The app-wide
 nonce, **no `unsafe-inline`/`unsafe-eval`**) is a second, independent layer:
 even a sanitizer bypass would need an inline `<script>`/event handler the
 browser refuses. (`config.exs`) A prod build carries the strict policy on
-every route: the one relaxation, for the `/dev/*` dashboards, lives in
-`VarselWeb.DevRouter`, which is not compiled (§5a).
+every route but one. The OAuth consent screen is rendered by the library,
+which replaces the header with `frame-ancestors 'none'` and HTML-escapes each
+value it shows (`ConsentRouter`, `ConsentView`). The relaxation for the
+`/dev/*` dashboards lives in `VarselWeb.DevRouter`, which is not compiled
+(§5a).
 
 ### 6b. Delegated and inherited surface
 
@@ -941,9 +946,10 @@ none of the authorization properties, by construction rather than by defect.
    grant that spans both. An access token names its resource in `aud`. A
    surface refuses a token for the other resource with `401`, and a token
    without its scope (`mcp` or `gql`) with `403 insufficient_scope`. The
-   websocket `/ws/gql` applies both checks too (§4). API keys are first-party
-   credentials and carry the user's own authority, so these checks apply to
-   delegated grants alone. A token never exceeds the underlying user's role.
+   websocket `/ws/gql` applies both checks too (§4). An API key, and a session
+   token presented to `/gql` as a bearer, are first-party credentials and
+   carry the user's own authority, so these checks apply to delegated grants
+   alone. A token never exceeds the underlying user's role.
    - *Violation symptom:* a token issued for one surface is accepted on the
      other, or one grant covers both surfaces.
    - *Severity:* `high`.
@@ -1177,7 +1183,10 @@ none of the authorization properties, by construction rather than by defect.
    implements. The two disagree about what names a host, so a value only
    counts as a path when neither can read an origin out of it. A value that
    fails is dropped rather than corrected, leaving the default `~p"/"`. Only
-   the ways *in* may set it, so `/sign-out?return_to=` cannot.
+   the ways *in* may set it, so `/sign-out?return_to=` cannot. The OAuth
+   consent flow is a second writer of the same session key: when it sends a
+   caller to sign in, it parks the path and query of its own
+   `/oauth/authorize` request (`ConsentRouter`).
    - *Violation symptom:* signing in redirects to another origin, or a header
      is split by a CR/LF in the value.
    - *Severity:* `high` (open redirect — phishing and OAuth-flow abuse).
