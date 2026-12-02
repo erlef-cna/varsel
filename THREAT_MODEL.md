@@ -67,109 +67,122 @@ Everyone else reads the published data.
 
 ## 2. Scope and intended use
 
-**Production intent.** Varsel is a production service operated by the EEF CNA
-for its own use — a single-operator, single-tenant deployment, not a library
-or a reusable/self-hostable product. There is one authoritative instance
-(plus a test instance); it is not designed to be run by third parties against
-their own CNA. Another CNA interested in the tooling is welcome to reach out,
-but shared/self-hosted operation is not a supported deployment shape today.
-(`README.md`)
+**Production intent.** The EEF CNA operates Varsel as a production service
+for its own use. The deployment has one operator and one tenant. Varsel is
+not a library and not a reusable or self-hostable product. There is one
+authoritative instance and one test instance. Varsel is not designed for
+third parties to run against their own CNA. Another CNA that is interested in
+the tooling is welcome to reach out, but shared or self-hosted operation is
+not a supported deployment shape today. (`README.md`)
 
 **Primary use cases:**
 
 - Authenticated CNA staff triage inbound vulnerability reports, build
   editorial *cases*, and publish CVE records to MITRE (`README.md`).
-- The public consumes published CVE/OSV/CWE/CAPEC data **anonymously** over
-  HTML pages, JSON feeds and Atom/RSS. The same data is also queryable over
-  GraphQL and MCP, which **require a login** via an API key or an OAuth token.
-  (`README.md`, `router.ex`, `graphql_socket.ex`)
+- The public reads published CVE, OSV, CWE and CAPEC data anonymously over
+  HTML pages, JSON feeds and Atom/RSS. GraphQL and MCP serve the same data
+  and require a login with an API key or an OAuth token. (`README.md`,
+  `router.ex`, `graphql_socket.ex`)
 
-**Deployment context.** A public-facing web service behind TLS on Fly.io,
-config entirely from environment variables/secrets (`README.md`,
-`runtime.exs`). HTTPS termination and network-level DDoS protection sit at
-the platform edge, not in the app.
+**Deployment context.** Varsel is a public-facing web service behind TLS on
+Fly.io. All configuration comes from environment variables and secrets
+(`README.md`, `runtime.exs`). HTTPS termination and network-level DDoS
+protection sit at the platform edge, not in the app.
 
-**Caller roles.** Unlike a library, there is no single "caller." Four roles:
+**Caller roles.** There are four:
 
-- **Anonymous / public** — untrusted internet clients. See only published
+- **Anonymous / public.** Untrusted internet clients. They see only published
   data.
-- **Authenticated user (no role / `nil`)** — a logged-in user with no CNA
-  role, which is what every new sign-in starts as. Rights: submit a
-  vulnerability report, which opens a case they are assigned to, read their
-  own reports, and withdraw a case that cites a report of theirs until a POC
-  accepts it; manage their own
-  API keys and sessions, set a notification address one of their own linked
-  providers reported, and run the CVE **validation** actions (§6). On `Case`
-  they see nothing until someone assigns them to one, or a POC puts it on a
-  pre-disclosure list they subscribe to. Either grants read, propose, comment
-  and react to comments on **that case only** — never a direct write, never
-  resolving a proposal, and no lifecycle action but the withdrawal above. One
-  exception to the write rule: an assigned
-  user may read the case's linked GitHub advisory again, which writes the
-  stored copy (`GitHubAdvisoryLink.refresh`).
-- **Supporter** — a CNA collaborator. Opens cases, and on the cases they are
-  assigned to edits content, resolves proposals, requests review, reopens,
-  takes the next free CVE ID, splits the case, and adds people to it
-  (`Case.grant_access`, invites). On an assigned case not accepted yet, takes
-  the triage decisions: accept, reject, and merge into another case they are
-  assigned to. Cannot approve or publish, cannot name which CVE ID they take,
-  and cannot assign themselves to a case. A case they see
-  only through a pre-disclosure list gives them a role-less user's access.
-- **POC (point of contact)** — privileged CNA operator. Full lifecycle
-  authority, including publishing to MITRE, assigning roles, and granting
-  case access.
+- **Authenticated user (no role / `nil`).** A logged-in user with no CNA
+  role. Every new sign-in starts as one. Their rights:
+  - Submit a vulnerability report, which opens a case they are assigned to.
+  - Read their own reports.
+  - Withdraw a case that cites a report of theirs, until a POC accepts it.
+  - Manage their own API keys and sessions.
+  - Set a notification address that one of their own linked providers
+    reported.
+  - Run the CVE validation actions (§6).
 
-Below POC the role says *what kind* of act someone may perform and the
-assignment says *which case*. A POC assigns anyone to any case. An assigned
-supporter adds people to that case only. A
-pre-disclosure list also says which case, for reading, commenting and
-proposing only. Only a POC creates a list, subscribes users to it, puts a case
-on it, and sees any of these. A subscriber sees the cases, not the list. A
-*selector* list takes every open case whose affected packages match its
-patterns, within its TLP and lead-time limits, on its own and for good. So
-whoever writes a case's affected packages — a POC, an assigned supporter, or
-anyone whose proposal they accept — also decides which selector lists see it.
-Only a POC writes the patterns and limits.
+  On `Case` they see nothing until someone assigns them to a case, or a POC
+  puts a case on a pre-disclosure list they subscribe to. Either gives them
+  four rights on that case only: read, propose, comment, and react to
+  comments. Neither gives them a direct write, the resolution of a proposal,
+  or a lifecycle action other than the withdrawal above. The write rule has
+  one exception: an assigned user may read the case's linked GitHub advisory
+  again, which writes the stored copy (`GitHubAdvisoryLink.refresh`).
+- **Supporter.** A CNA collaborator. A supporter opens cases. On a case they
+  are assigned to, a supporter:
+  - edits content,
+  - resolves proposals,
+  - requests review,
+  - reopens the case,
+  - takes the next free CVE ID,
+  - splits the case,
+  - adds people to it (`Case.grant_access`, invites).
 
-Roles live in `Varsel.Accounts.User.Role` (`:poc | :supporter`, plus `nil`)
-— see `user/role.ex`.
+  On an assigned case that is not accepted yet, a supporter takes the triage
+  decisions: accept, reject, and merge into another case they are assigned
+  to. A supporter cannot approve or publish, cannot name which CVE ID they
+  take, and cannot assign themselves to a case. A case they see only through
+  a pre-disclosure list gives them the access of a role-less user.
+- **POC (point of contact).** The privileged CNA operator. A POC has full
+  lifecycle authority, which includes publishing to MITRE, assigning roles
+  and granting case access.
 
-**How someone becomes a user.** Sign-in is OAuth-only — GitHub or Hex.pm.
-There is no password strategy, no magic link and no confirmation strategy on
-`Varsel.Accounts.User`; the router still declares `reset_route`,
-`confirm_route` and `magic_sign_in_route`, so those paths render, but with no
-strategy behind them they cannot authenticate anyone. Either provider can be
-left unconfigured, and a half-configured one refuses to boot.
+Below POC, the role says what kind of act someone may perform, and the
+assignment says which case. A POC assigns anyone to any case. An assigned
+supporter adds people to that case only.
+
+A pre-disclosure list also says which case, for reading, commenting and
+proposing only. Only a POC creates a list, subscribes users to it, puts a
+case on it, and sees any of these. A subscriber sees the cases, not the list.
+
+A *selector* list takes every open case whose affected packages match its
+patterns, within its TLP and lead-time limits. It does so on its own and for
+good. So whoever writes a case's affected packages also decides which
+selector lists see the case. That writer is a POC, an assigned supporter, or
+anyone whose proposal they accept. Only a POC writes the patterns and limits.
+
+Roles live in `Varsel.Accounts.User.Role` (`:poc | :supporter`, plus `nil`).
+(`user/role.ex`)
+
+**How someone becomes a user.** Sign-in is OAuth-only, with GitHub or Hex.pm.
+`Varsel.Accounts.User` has no password strategy, no magic link and no
+confirmation strategy. The router still declares `reset_route`,
+`confirm_route` and `magic_sign_in_route`, so those paths render. With no
+strategy behind them, they cannot authenticate anyone. Either provider can be
+left unconfigured. A half-configured one refuses to boot.
+
 Registration is open: anyone with an account at a configured provider becomes
-an authenticated user. **Registering grants no role.** A role is only ever set
-by a POC, so the first one is set out of band: an operator with a shell on the
-release runs `bin/promote-to-poc <user-id>` against an account that has already
-signed in. A deployment with no POC stays without one until someone with that
-access says otherwise (`release.ex`).
+an authenticated user. Registering grants no role. Only a POC ever sets a
+role, so the first one is set out of band. An operator with a shell on the
+release runs `bin/promote-to-poc <user-id>` against an account that has
+already signed in. A deployment with no POC stays without one until someone
+with that access says otherwise (`release.ex`).
 
 ### Component-family table
 
 | Family | Entry point | Touches outside process? | In model? |
 | --- | --- | --- | --- |
-| Anonymous read surface (CVE/OSV JSON, HTML, feeds, sitemap, CWE browser) | `/cves`, `/osv`, `/`, `/feed.*`, `/sitemap.xml`, `/common-weaknesses/:view_id[/:cwe_id]` | DB reads | **Yes** |
-| Authenticated API (GraphQL, MCP) — login-gated even for read tools | `/gql`, `/mcp` | DB reads/writes, workbench tools | **Yes** |
-| GraphQL websocket — login-gated like `/gql` | `/ws/gql` | DB reads/writes under policy | **Yes** |
-| CVE validation actions — any authenticated user | `validate_cve_record*` (MCP), `validate_cve*` (GraphQL) | **cvelint subprocess**, **hex.pm egress** | **Yes — §6** |
-| Auth surface (GitHub **and Hex.pm** OAuth login, OAuth 2.1 server, API keys, sessions) | `/auth`, `/oauth/*`, `/sign-in`, `/settings/tokens`, `/settings/account` | GitHub + Hex.pm IdPs, DB, **CIMD egress** | **Yes — §6** |
-| Account linking (attach a second provider to an existing account) | `/settings/account/link/start/:strategy` | IdP, DB | **Yes — §6** |
-| CNA workbench (cases, reports, CVE lifecycle, user mgmt, notifications) — LiveView + GraphQL/MCP tools | `/cases`, `/users`, `/cves`, `/notifications`, `/settings/notifications`, GraphQL/MCP POC tools | DB, **MITRE API**, **git egress** | **Yes** |
-| Manual GitHub request steps (the command a POC runs with `gh` where the App is not installed), one-time bearer token | `GET /api/github/manual/:id/request`, `POST /api/github/manual/:id/result` | DB reads/writes | **Yes — §4, §6** |
-| Render-time derivation (`exgit` git clone/fetch of package repos) | `Varsel.Cases.Derivation` | **Outbound git to `repo_url`** | **Yes — key boundary (§4)** |
-| Catalog sync (CWE/CAPEC/OTP-versions) — Oban jobs | scheduled workers | Outbound HTTPS to fixed hosts | **Yes (trusted-source egress)** |
-| `cvelint` subprocess (validates rendered CVE JSON) | `Varsel.CVE.Cvelint` | `Exile`, record piped to stdin | **Yes** |
-| Dev tooling (LiveDashboard, Oban Web, AshAdmin, Swoosh mailbox, storybook, error preview) | `/dev/*` | DB, mail | **No — §3 (absent from prod builds)** |
-| Mock login (unauthenticated sign-in as a dummy user of any role) | `/auth/user/mock/callback` | DB | **No — §3 (absent from prod builds)** |
+| Anonymous read surface (CVE/OSV JSON, HTML, feeds, sitemap, CWE browser) | `/cves`, `/osv`, `/`, `/feed.*`, `/sitemap.xml`, `/common-weaknesses/:view_id[/:cwe_id]` | DB reads | Yes |
+| Authenticated API (GraphQL, MCP). Login-gated, also for read tools | `/gql`, `/mcp` | DB reads/writes, workbench tools | Yes |
+| GraphQL websocket. Login-gated like `/gql` | `/ws/gql` | DB reads/writes under policy | Yes |
+| CVE validation actions, for any authenticated user | `validate_cve_record*` (MCP), `validate_cve*` (GraphQL) | cvelint subprocess, hex.pm egress | Yes (§6) |
+| Auth surface (GitHub and Hex.pm OAuth login, OAuth 2.1 server, API keys, sessions) | `/auth`, `/oauth/*`, `/sign-in`, `/settings/tokens`, `/settings/account` | GitHub and Hex.pm IdPs, DB, CIMD egress | Yes (§6) |
+| Account linking (attach a second provider to an existing account) | `/settings/account/link/start/:strategy` | IdP, DB | Yes (§6) |
+| CNA workbench (cases, reports, CVE lifecycle, user management, notifications), as LiveView and GraphQL/MCP tools | `/cases`, `/users`, `/cves`, `/notifications`, `/settings/notifications`, GraphQL/MCP POC tools | DB, MITRE API, git egress | Yes |
+| Manual GitHub request steps, with a one-time bearer token. A POC runs the command with `gh` where the App is not installed | `GET /api/github/manual/:id/request`, `POST /api/github/manual/:id/result` | DB reads/writes | Yes (§4, §6) |
+| Render-time derivation (`exgit` git clone/fetch of package repos) | `Varsel.Cases.Derivation` | Outbound git to `repo_url` | Yes, a key boundary (§4) |
+| Catalog sync (CWE/CAPEC/OTP-versions), as Oban jobs | scheduled workers | Outbound HTTPS to fixed hosts | Yes (trusted-source egress) |
+| `cvelint` subprocess (validates rendered CVE JSON) | `Varsel.CVE.Cvelint` | `Exile`, record piped to stdin | Yes |
+| Dev tooling (LiveDashboard, Oban Web, AshAdmin, Swoosh mailbox, storybook, error preview) | `/dev/*` | DB, mail | No (§3). Absent from prod builds |
+| Mock login (unauthenticated sign-in as a dummy user of any role) | `/auth/user/mock/callback` | DB | No (§3). Absent from prod builds |
 
 ### Unauthenticated LiveViews
 
-Part of the anonymous surface is served over a socket rather than a plain
-response. Every LiveView mounts for any caller, and the first action it runs
-decides (§4). Three serve content to an anonymous caller:
+A socket serves part of the anonymous surface. Every LiveView mounts for any
+caller, and the first action it runs decides (§4). Three serve content to an
+anonymous caller:
 
 | LiveView | Reached by | Mounted with |
 | --- | --- | --- |
@@ -177,10 +190,10 @@ decides (§4). Three serve content to an anonymous caller:
 | CWE browser's CVE table (`CommonWeaknessesCveTableLive`) | `live_render` from the `/common-weaknesses` pages | a view id and a CWE id |
 | Affected-version checker (`AffectedCheckerLive`) | `live_render` from the CVE detail page | the record's affected-package list |
 
-There is **no plugin/extension/user-defined-function loader.** The MCP tool
+There is no plugin, extension or user-defined-function loader. The MCP tool
 list (`router.ex`) and the GraphQL queries and mutations (the domains'
-`graphql` blocks) are fixed at compile time; there is no dynamic code loading
-from any actor.
+`graphql` blocks) are fixed at compile time. The app loads no code
+dynamically from any actor.
 
 ---
 
