@@ -1166,12 +1166,19 @@ defmodule Varsel.Cases.Case do
       authorize_if expr(can_triage(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
-    # The new case has no assignments to ask about yet. `InheritFromSource` reads
-    # the source case as the actor, so a supporter splits only a case they
-    # work.
+    # The new case has no assignments to ask about yet, so the source case
+    # answers.
     policy action(:split) do
       authorize_if actor_attribute_equals(:role, :poc)
-      authorize_if actor_attribute_equals(:role, :supporter)
+      forbid_unless actor_attribute_equals(:role, :supporter)
+
+      authorize_if expr(
+                     exists(
+                       Varsel.Cases.Case,
+                       id == ^arg(:source_case_id) and
+                         can_triage(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                     )
+                   )
     end
 
     # The merge's own policy decided on the merged case alone. This row is the

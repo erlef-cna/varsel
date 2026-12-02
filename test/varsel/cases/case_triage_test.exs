@@ -13,6 +13,7 @@ defmodule Varsel.Cases.CaseTriageTest do
   alias Varsel.Cases.VulnerabilityReport
   alias Varsel.Fixtures
   alias Varsel.HexPm
+  alias Varsel.Notifications.Notification
   alias Varsel.Predisclosure
   alias Varsel.Service
 
@@ -540,6 +541,48 @@ defmodule Varsel.Cases.CaseTriageTest do
 
       assert MapSet.new(split.assignments, & &1.user_id) ==
                MapSet.new([reporter.id, supporter.id])
+    end
+
+    test "a supporter does not split a case they only read through a list", %{poc: poc} do
+      supporter = Fixtures.register_user("triage_list_supporter", :supporter)
+      [source] = submit_from_hex([%{username: "triage_stranger", email: nil}]).cases
+      list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+      Predisclosure.subscribe_to_predisclosure_list!(list.id, supporter.id, actor: poc)
+      Cases.set_case_predisclosure_lists!(source, [list.id], actor: poc)
+      Oban.drain_queue(queue: :default, with_recursion: true)
+
+      cases = Ash.count!(Case, authorize?: false)
+      invites = Ash.count!(CaseInvite, authorize?: false)
+      notifications = Ash.count!(Notification, authorize?: false)
+
+      assert {:ok, _source} = Cases.get_case(source.id, actor: supporter)
+
+      assert {:error, %Forbidden{}} =
+               Cases.split_case(source.id, %{title: "Mine"}, actor: supporter)
+
+      Oban.drain_queue(queue: :default, with_recursion: true)
+
+      assert Ash.count!(Case, authorize?: false) == cases
+      assert Ash.count!(CaseInvite, authorize?: false) == invites
+      assert Ash.count!(Notification, authorize?: false) == notifications
+    end
+
+    test "a list subscriber without a role splits nothing", %{poc: poc, case: case_record} do
+      subscriber = Fixtures.register_user("triage_list_subscriber")
+      list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+      Predisclosure.subscribe_to_predisclosure_list!(list.id, subscriber.id, actor: poc)
+      Cases.set_case_predisclosure_lists!(case_record, [list.id], actor: poc)
+
+      cases = Ash.count!(Case, authorize?: false)
+
+      assert {:ok, _source} = Cases.get_case(case_record.id, actor: subscriber)
+      refute Cases.can_split_case?(subscriber, case_record.id, %{title: "Mine"})
+      refute Cases.can_split_case?(subscriber, case_record.id, %{title: "Mine"}, validate?: true)
+
+      assert {:error, %Forbidden{}} =
+               Cases.split_case(case_record.id, %{title: "Mine"}, actor: subscriber)
+
+      assert Ash.count!(Case, authorize?: false) == cases
     end
   end
 

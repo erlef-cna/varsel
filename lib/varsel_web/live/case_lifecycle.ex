@@ -60,18 +60,20 @@ defmodule VarselWeb.CaseLifecycle do
   @spec mount(Socket.t(), String.t(), load: list(), after_fetch: fun(), marks_read: [atom()]) ::
           Socket.t()
   def mount(socket, case_id, opts) do
+    actor = socket.assigns.current_user
+
     load = [
       :report_count,
       :comment_count,
       :unseen_comment_count,
       :upstream_cve,
-      :upstream_cve_reserved | Keyword.fetch!(opts, :load)
+      :upstream_cve_reserved,
+      {:can_triage, %{actor_id: actor && actor.id, actor_role: actor && actor.role}}
+      | Keyword.fetch!(opts, :load)
     ]
 
     after_fetch = Keyword.fetch!(opts, :after_fetch)
     marks_read = @lifecycle_kinds ++ Keyword.get(opts, :marks_read, [])
-
-    actor = socket.assigns.current_user
 
     socket
     |> assign(case_id: case_id, lifecycle_modal: nil)
@@ -424,7 +426,11 @@ defmodule VarselWeb.CaseLifecycle do
   defp offered?(:recheck_drift, actor, case_record, _tab),
     do: Cases.can_recheck_case_drift?(actor, case_record, validate?: true)
 
-  defp offered?(:split, actor, case_record, _tab), do: Cases.can_split_case?(actor, case_record.id, %{}, validate?: true)
+  # A create is authorized against the row it writes, so `can_split_case?`
+  # cannot ask about the source case before the write. The source case
+  # answers that part.
+  defp offered?(:split, actor, case_record, _tab),
+    do: case_record.can_triage and Cases.can_split_case?(actor, case_record.id, %{}, validate?: true)
 
   defp offered?(:merge, actor, case_record, _tab),
     do: Cases.can_merge_case?(actor, case_record, case_record.id, validate?: false)

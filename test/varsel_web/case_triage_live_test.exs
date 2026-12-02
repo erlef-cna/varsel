@@ -180,6 +180,28 @@ defmodule VarselWeb.CaseTriageLiveTest do
              Ash.get!(Cases.Case, split_id, authorize?: false)
   end
 
+  test "the split is offered to a supporter only on a case they work", %{
+    conn: conn,
+    poc: poc,
+    case: case_record
+  } do
+    reader = Fixtures.register_user("case_triage_list_supporter", :supporter)
+    list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+    Predisclosure.subscribe_to_predisclosure_list!(list.id, reader.id, actor: poc)
+    Cases.set_case_predisclosure_lists!(case_record, [list.id], actor: poc)
+
+    assigned = Fixtures.register_user("case_triage_split_supporter", :supporter)
+    Cases.assign_case_user!(%{case_id: case_record.id, user_id: assigned.id}, actor: poc)
+
+    {:ok, lv, _html} = conn |> log_in(reader) |> live(~p"/cases/#{case_record.id}")
+
+    refute has_element?(lv, "button[phx-value-modal=split]")
+
+    {:ok, lv, _html} = conn |> log_in(assigned) |> live(~p"/cases/#{case_record.id}")
+
+    assert has_element?(lv, "button[phx-value-modal=split]")
+  end
+
   test "a POC merges the case into another", %{conn: conn, poc: poc, case: case_record} do
     target = Fixtures.open_case(poc, %{title: "Same finding"})
 
