@@ -1220,13 +1220,18 @@ JSON/feed data (`D-CORP`).
 **`P-EGRESS`. Git egress reaches only a public address, at the moment it connects.**
 
 A `repo_url` is constrained to `https://` and to a host that resolves
-publicly. The clone re-resolves immediately before it connects and pins to
-what that lookup returned. There is no window between the check and the
-connection for DNS to answer differently. Redirects stay off, so there is no
-later hop to re-resolve. The incremental refresh that a live derivation
-server can run fetches over the same transport its clone pinned. It connects
-to the address that was checked and never resolves on its own. Pinning does
-not weaken TLS: the hostname is still the name the certificate must match.
+publicly. The scheme rule rejects exgit's `file://` local-file read and
+plaintext `http://`. The address rule rejects loopback, RFC 1918, link-local,
+unique-local, CGNAT and other special-use ranges. The check runs when the URL
+is saved, and again when the clone connects.
+
+The clone re-resolves immediately before it connects and pins to what that
+lookup returned. There is no window between the check and the connection for
+DNS to answer differently. Redirects stay off, so there is no later hop to
+re-resolve. The incremental refresh that a live derivation server can run
+fetches over the same transport its clone pinned. It connects to the address
+that was checked and never resolves on its own. Pinning does not weaken TLS:
+the hostname is still the name the certificate must match.
 
 An address that carries an IPv4 address inside it (IPv4-mapped,
 IPv4-compatible, 6to4, NAT64) is judged by the address it carries. Those
@@ -1399,122 +1404,117 @@ not on its exact number.
 
 ## 9. Security properties the project does *not* provide
 
-- **`D-VOLUME`. No general rate limiting at the application layer.** Search queries
-  (full-text `tsquery`), read endpoints, every write other than report
-  submission below a CNA role, and report submission by roled users are not
-  rate-limited in-app. Volume-based DoS is out of scope outright (§3); this
-  bullet records the mechanism, and §3 is the disposition.
-- **`D-OUTBOUND`. Outbound effects are not transactional.** `P-EDIT-STATE` binds *database*
-  writes to the row they were read from, and a failed action rolls back whole.
-  Nothing rolls back an effect that already left the machine. A publish that
-  reached MITRE, a mail the relay accepted, and a git fetch that already
-  connected all stand even when the surrounding transaction aborts. The
-  publish workers retry (three attempts), so a retry after a partial failure
-  can repeat a request MITRE already saw. Neither remote gives us a way to do
-  better: the CVE Services API offers no idempotency key to make a repeated
-  publish a no-op, and SMTP has no equivalent for a duplicate mail. This is
-  accepted rather than pending. A report that a rolled-back publish still
-  reached MITRE describes this, not a defect. (`cve_record.ex`,
-  `mitre_cve_api.ex`)
-- **`D-PUBLIC-HOST`. No allowlist on which public host `repo_url` may name.** `repo_url` is
-  constrained to `https://` (rejecting exgit's `file://` local-file read and
-  plaintext `http://`) and to a host that resolves to a public address —
-  loopback, RFC 1918, link-local, unique-local, CGNAT and other special-use
-  ranges are rejected, so a case editor cannot aim egress at an internal
-  service — checked when the URL is saved and again when the clone connects
-  (`P-EGRESS`). Beyond that the host is unrestricted on purpose, since a
-  public self-hosted forge is a supported source: derivation will clone any
-  public https host a POC/assignee names.
-  Credentials in the URL (`https://user:token@host/…`) and non-standard ports
-  are likewise accepted; the check is on the scheme and the resolved address,
-  not the rest of the URL.
-- **`D-AT-REST`. Stored content is not sanitized at rest.** `P-RENDER` sanitizes at each
-  render sink, not on the way into the database. A consumer reading case
-  markdown or `supportingMedia` HTML from the JSON API gets the author's
-  original, and owns its own escaping (§10). Varsel's own pages are covered;
-  a downstream renderer is not.
-- **`D-AVATAR`. A user's identity is not treated as secret from other users.** Whoever can
-  read a user row sees the display identity — name, provider usernames,
-  avatar. Only the address, the linked-provider addresses and the role are
-  POC-or-self. One consequence is deliberate rather than overlooked: an
-  account with no linked GitHub gets a Gravatar avatar keyed on the MD5 of its
-  notification address, so a viewer can test a guess at that address against
-  it. It confirms a guess, it does not reveal an unknown address, and the
-  people who can read a given row are the CNA collaborators already working
-  the same cases. Serving the picture through the app would only move the
-  hash into a redirect, and proxying it would put a fetch to a third party on
-  every avatar — neither is worth it for that.
-- **`D-TRAFFIC`. Nothing bounds how much outbound traffic a caller can drive.**
-  The validation actions reach hex.pm, derivation reaches a case's
+- **`D-VOLUME`. No general rate limiting at the application layer.** Search
+  queries (full-text `tsquery`), read endpoints, every write other than
+  report submission below a CNA role, and report submission by roled users
+  are not rate-limited in-app. Volume-based DoS is out of scope (§3).
+- **`D-OUTBOUND`. Outbound effects are not transactional.** `P-EDIT-STATE`
+  binds database writes to the row they were read from, and a failed action
+  rolls back whole. Nothing rolls back an effect that already left the
+  machine. A publish that reached MITRE, a mail the relay accepted, and a git
+  fetch that already connected all stand when the surrounding transaction
+  aborts. The publish workers retry (three attempts), so a retry after a
+  partial failure can repeat a request MITRE already saw. The CVE Services
+  API offers no idempotency key to make a repeated publish a no-op, and SMTP
+  has no equivalent for a duplicate mail. This is accepted. A report that a
+  rolled-back publish still reached MITRE describes this, not a defect.
+  (`cve_record.ex`, `mitre_cve_api.ex`)
+- **`D-PUBLIC-HOST`. No allowlist on which public host `repo_url` may name.**
+  `P-EGRESS` constrains `repo_url` to `https://` and to a public address.
+  Beyond that the host is unrestricted, since a public self-hosted forge is a
+  supported source. Derivation clones any public https host that a POC or
+  assignee names. Credentials in the URL (`https://user:token@host/…`) and
+  non-standard ports are accepted too. The check is on the scheme and the
+  resolved address, not on the rest of the URL.
+- **`D-AT-REST`. Stored content is not sanitized at rest.** `P-RENDER`
+  sanitizes at each render sink, not on the way into the database. A consumer
+  that reads case markdown or `supportingMedia` HTML from the JSON API gets
+  the author's original, and owns its own escaping (§10).
+- **`D-AVATAR`. A user's identity is not treated as secret from other
+  users.** Whoever can read a user row sees the display identity: name,
+  provider usernames, avatar (`P-USER-PII`). An account with no linked GitHub
+  gets a Gravatar avatar keyed on the MD5 of its notification address, so a
+  viewer can test a guess at that address against it. This is deliberate. The
+  hash confirms a guess. It does not reveal an unknown address. The people
+  who can read a given row are the CNA collaborators already working the same
+  cases.
+- **`D-TRAFFIC`. Nothing bounds how much outbound traffic a caller can
+  drive.** The validation actions reach hex.pm, derivation reaches a case's
   `repo_url`, and an anonymous authorization request reaches its CIMD
-  `client_id` URL; none is rate-limited in-app, so Varsel can be used to push
-  volume at a third party. The per-call bounds (§8) limit a single request,
-  not how many are made. Worth stating separately from §3 because the load
-  lands on someone else: a third party seeing traffic from Varsel is reporting
-  something real, even though the disposition here is the same.
-- **`D-ROWS`. Nothing bounds how many rows a caller can create.** API keys and sessions
-  have no per-user cap, and an anonymous caller creates OAuth client rows
-  through registration; the §8 caps bound the *size* of what is stored, never
-  the count (§3).
-- **`D-OVERRIDE`. `cna_override` is an intentional escape hatch, not a validated surface.**
-  A POC or an assigned supporter can override any rendered CNA field via a
-  merge patch; correctness of the result is their responsibility.
+  `client_id` URL. None is rate-limited in-app, so Varsel can be used to push
+  volume at a third party. `P-BOUNDS` limits a single request, not how many
+  are made. The disposition is the same as for `D-VOLUME`. The difference is
+  that the load lands on a third party, and a third party that sees traffic
+  from Varsel reports something real.
+- **`D-ROWS`. Nothing bounds how many rows a caller can create.** API keys
+  and sessions have no per-user cap, and an anonymous caller creates OAuth
+  client rows through registration. `P-BOUNDS` caps the size of what is
+  stored, never the count (§3).
+- **`D-OVERRIDE`. `cna_override` is an intentional escape hatch, not a
+  validated surface.** A POC or an assigned supporter can override any
+  rendered CNA field through a merge patch. Correctness of the result is
+  their responsibility.
 
-**False friends — features that look like a security boundary but are not:**
+**False friends: features that look like a security boundary but are not.**
 
-- **`D-STAGING`. MITRE's staging endpoint (`cveawg-test`) is not a sandbox.** It is a
-  shared, real remote system; a publish against it mutates a real record.
-  The pipeline has no in-app dry-run, so no configured endpoint is a safe
-  rehearsal target. (`mitre_cve_api.ex`)
-- **`D-ROBOTS`. `TEST_DEPLOYMENT`'s `robots.txt`/noindex is an indexing hint, not access
-  control.** It does not restrict who can read the instance — only whether
-  crawlers should index it.
-- **`D-CORP`. CORP being *dropped* on the JSON/feed endpoints is intentional openness,
-  not a missing header.** Those responses are public data meant to be fetched
-  cross-origin. (`public_resource.ex`)
-- **`D-WS-LOGIN`. `/ws/gql` authenticating a connection is not the router doing it.** The
-  socket enforces the login requirement in its own `connect/3`, not through
-  the `:graphql` pipeline, which cannot run there (§4). A change to that
-  pipeline does not change the socket.
-- **`D-LINK`. The account-link confirmation is the provider's consent screen, not
-  ours.** Starting a link redirects straight to the provider; there is no
+- **`D-STAGING`. MITRE's staging endpoint (`cveawg-test`) is not a sandbox.**
+  It is a shared, real remote system, and a publish against it mutates a real
+  record. The pipeline has no in-app dry-run, so no configured endpoint is a
+  safe rehearsal target. (`mitre_cve_api.ex`)
+- **`D-ROBOTS`. `TEST_DEPLOYMENT`'s `robots.txt`/noindex is an indexing hint,
+  not access control.** It does not restrict who can read the instance. It
+  only tells crawlers whether to index it.
+- **`D-CORP`. CORP being dropped on the JSON/feed endpoints is intentional
+  openness, not a missing header.** Those responses are public data meant to
+  be fetched cross-origin. (`public_resource.ex`)
+- **`D-WS-LOGIN`. `/ws/gql` authenticating a connection is not the router
+  doing it.** The socket enforces the login requirement in its own
+  `connect/3`, not through the `:graphql` pipeline, which cannot run there
+  (§4). A change to that pipeline does not change the socket.
+- **`D-LINK`. The account-link confirmation is the provider's consent screen,
+  not ours.** Starting a link redirects straight to the provider. There is no
   in-app confirmation step, and the existing session is not re-authenticated
-  before a new sign-in path is added to the account. The marker naming the
-  account also has no expiry: a link abandoned at the provider leaves it in
+  before a new sign-in path is added to the account. The marker that names
+  the account has no expiry. A link abandoned at the provider leaves it in
   the session, so the next sign-in in that browser is still treated as a link
-  to the same account. It names the account by id, so it also works after the
-  session that set it has expired or been revoked. It is cleared on both
-  success and failure.
-- **`D-HANDSHAKE`. A credential on `/ws/gql` is not hidden from the edge.** The API key or
-  OAuth token travels in the connect params of the websocket handshake, which
-  are part of the request URL. The application log filters them
-  (`P-SECRETS`). The edge proxy in front of the app sees them.
+  to the same account. The marker names the account by id, so it also works
+  after the session that set it has expired or been revoked. It is cleared on
+  both success and failure.
+- **`D-HANDSHAKE`. A credential on `/ws/gql` is not hidden from the edge.**
+  The API key or OAuth token travels in the connect params of the websocket
+  handshake, which are part of the request URL. The application log filters
+  them (`P-SECRETS`). The edge proxy in front of the app sees them.
 
 **Well-known attack classes for this category, left to the caller/operator:**
 
-- **DoS by request volume / large payloads** — out of scope (§3); defended at
-  the platform edge, not here.
-- **`D-OAUTH`. OAuth 2.1 / DCR / CIMD abuse** (open client registration, by dynamic
-  registration or by a metadata-document URL) — a Byzantine client can
-  register; scope + role enforcement bound what it can do, but registration
-  itself is open by design to support AI/MCP client integration
-  (`dcr_enabled?: true`, `cimd_enabled?: true`). (`oauth2_server.ex`)
+- **DoS by request volume / large payloads.** Out of scope (§3, `D-VOLUME`).
+  The platform edge defends against it, not the app.
+- **`D-OAUTH`. OAuth 2.1 / DCR / CIMD abuse.** Client registration is open,
+  by dynamic registration or by a metadata-document URL
+  (`dcr_enabled?: true`, `cimd_enabled?: true`). It is open to support AI/MCP
+  client integration. A Byzantine client can register, and scope and role
+  enforcement bound what it can do. (`oauth2_server.ex`)
+
   What a user's consent gives a client:
   - A scope covers a whole surface. A POC who consents to an MCP client hands
     it each MCP tool the POC may run, publishing and role changes included.
   - The consent is stored per client and scope. A later authorization for the
     same pair issues a code with no consent screen.
-  - A user sees the clients that hold access for them on the account page,
-    and revokes one there. That ends its refresh tokens, its consent and its
-    pending codes for that user alone. `/gql`, `/mcp` and `/ws/gql` refuse an
-    access token whose refresh-token chain is revoked, so the revoke takes
-    effect on the client's next request, and it closes the GraphQL sockets
-    that the chain opened. The same holds for a revoke at `/oauth/revoke` and
-    for refresh-token reuse detection. An access token with no chain works
-    until it expires: a client registered without the refresh grant gets
-    such tokens.
   - An access token lives 1 hour and a refresh token 30 days. The token never
     exceeds the user's current role (`P-OAUTH-AUD`).
+
+  What a user can revoke:
+  - A user sees the clients that hold access for them on the account page,
+    and revokes one there. That ends its refresh tokens, its consent and its
+    pending codes for that user alone.
+  - `/gql`, `/mcp` and `/ws/gql` refuse an access token whose refresh-token
+    chain is revoked. The revoke therefore takes effect on the client's next
+    request, and it closes the GraphQL sockets that the chain opened.
+  - The same holds for a revoke at `/oauth/revoke` and for refresh-token
+    reuse detection.
+
+  The remaining gap: an access token with no chain works until it expires. A
+  client registered without the refresh grant gets such tokens.
 
 ---
 
