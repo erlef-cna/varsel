@@ -292,35 +292,41 @@ defmodule Varsel.Cases.GitHubManualRequest do
 
     attribute :path, :string do
       description "The GitHub API path the command calls."
+      constraints max_length: 500
       allow_nil? false
       public? true
     end
 
-    attribute :body, :map do
+    attribute :body, Varsel.Types.Map do
+      constraints max_encoded_size: 1_048_576
       description "The JSON the command sends to GitHub. nil for a read."
       public? true
     end
 
     attribute :fields, {:array, :atom} do
       description "The fields a pull takes over or a push writes. nil otherwise."
+      constraints max_length: 50
       public? true
     end
 
     attribute :collaborator, :string do
       description "The GitHub login an `add_collaborator` request adds. nil otherwise."
+      constraints max_length: 100
       public? true
     end
 
     attribute :advisory_url, :string do
       description "The advisory address pasted into the link form, for a read that links."
+      constraints max_length: 2048
       public? true
     end
 
-    attribute :owner, :string, allow_nil?: false, public?: true
-    attribute :repo, :string, allow_nil?: false, public?: true
+    attribute :owner, :string, allow_nil?: false, public?: true, constraints: [max_length: 100]
+    attribute :repo, :string, allow_nil?: false, public?: true, constraints: [max_length: 100]
 
     attribute :ghsa_id, :string do
       description "The advisory the answer must be. nil for a report."
+      constraints max_length: 100
       public? true
     end
 

@@ -212,6 +212,8 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     attribute :namespace, :string do
+      constraints max_length: 255
+
       description """
       The purl namespace, e.g. "gleam.run" (software-id), "erlang" (github) or an npm
       scope. Nil for unnamespaced ecosystems like hex.
@@ -221,6 +223,8 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     attribute :name, :string do
+      constraints max_length: 255
+
       description """
       The purl name, e.g. "ash_authentication_phoenix" (hex), "stdlib" (otp),
       "otp" (github). Required for :package channels.
@@ -230,6 +234,8 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     attribute :domain, :string do
+      constraints max_length: 253
+
       description """
       The domain a :service channel answers on, e.g. "hex.pm". Identifies the
       service in place of a purl; nil for :package channels.
@@ -238,7 +244,9 @@ defmodule Varsel.Cases.PackageChannel do
       public? true
     end
 
-    attribute :qualifiers, :map do
+    attribute :qualifiers, Varsel.Types.Map do
+      constraints max_encoded_size: 16_384
+
       description """
       Purl qualifiers rendered into the packageURL, e.g.
       %{"repository_url" => "ghcr.io/gleam-lang/gleam"} for oci, or vcs_url on the
@@ -251,6 +259,8 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     attribute :subpath, :string do
+      constraints max_length: 1024
+
       description """
       Repository-root-relative directory this channel distributes, e.g.
       "lib/ssh" for pkg:otp/ssh or "erts" for pkg:otp/erts. The rendered
@@ -273,6 +283,8 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     attribute :tag_prefix, :string do
+      constraints max_length: 100
+
       description """
       String prepended to every derived version, e.g. "v" for `v1.2.3` tags.
       Nil or empty for bare versions.
@@ -282,6 +294,8 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     attribute :tag_suffixes, {:array, :string} do
+      constraints max_length: 100, items: [max_length: 100]
+
       description """
       Flavor suffixes appended to every derived version (e.g. ["elixir",
       "erlang", "node"] for an image published once per runtime); the derived
@@ -296,6 +310,8 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     attribute :versions_override, Varsel.Types.JsonObjectList do
+      constraints max_encoded_size: 262_144
+
       description """
       Escape hatch: raw CVE-schema version objects replacing the derived
       versions[] array for this channel.
@@ -304,7 +320,9 @@ defmodule Varsel.Cases.PackageChannel do
       public? true
     end
 
-    attribute :entry_override, :map do
+    attribute :entry_override, Varsel.Types.Map do
+      constraints max_encoded_size: 262_144
+
       description """
       Escape hatch: RFC 7396 JSON Merge Patch over this channel's rendered
       affected[] entry.

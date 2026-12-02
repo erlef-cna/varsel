@@ -21,6 +21,7 @@ defmodule Varsel.Types.URI do
     * `:public_host` — when `true`, a host that resolves to a private or
       otherwise non-routable address is rejected (see `Varsel.Net.PrivateAddress`).
       Resolves the host, so it does DNS on cast. Defaults to `false`.
+    * `:max_length` — the longest URL accepted, in bytes. Defaults to 2048.
 
   A relative or scheme-less URL parses fine, so constrain explicitly when the
   attribute needs an absolute one:
@@ -38,6 +39,9 @@ defmodule Varsel.Types.URI do
   use Ash.Type
 
   alias Varsel.Net.PrivateAddress
+
+  # The CVE record schema caps a reference URL at 2048.
+  @default_max_length 2048
 
   # A string on the wire both ways — the normalization is server-side, so a
   # client sends and receives the plain URL.
@@ -66,6 +70,11 @@ defmodule Varsel.Types.URI do
         type: :boolean,
         default: false,
         doc: "Reject a host that resolves to a private/non-routable address."
+      ],
+      max_length: [
+        type: :pos_integer,
+        default: @default_max_length,
+        doc: "The longest URL accepted, in bytes."
       ]
     ]
   end
@@ -73,12 +82,18 @@ defmodule Varsel.Types.URI do
   @impl Ash.Type
   def cast_input(nil, _constraints), do: {:ok, nil}
 
-  def cast_input(%URI{} = uri, _constraints), do: {:ok, uri |> downcase_host() |> URI.to_string()}
+  def cast_input(%URI{} = uri, constraints), do: uri |> URI.to_string() |> cast_input(constraints)
 
-  def cast_input(value, _constraints) when is_binary(value) do
-    case URI.new(value) do
-      {:ok, uri} -> {:ok, uri |> downcase_host() |> URI.to_string()}
-      {:error, _invalid} -> {:error, message: "is not a valid URL"}
+  def cast_input(value, constraints) when is_binary(value) do
+    max_length = Keyword.get(constraints, :max_length, @default_max_length)
+
+    if byte_size(value) > max_length do
+      {:error, message: "must be at most %{max} bytes long", max: max_length}
+    else
+      case URI.new(value) do
+        {:ok, uri} -> {:ok, uri |> downcase_host() |> URI.to_string()}
+        {:error, _invalid} -> {:error, message: "is not a valid URL"}
+      end
     end
   end
 

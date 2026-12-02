@@ -13,6 +13,22 @@ defmodule Varsel.Types.URITest do
     end
   end
 
+  describe "length" do
+    test "a URL at the default limit of 2048 bytes passes, one byte more does not" do
+      at_limit = "https://example.com/" <> String.duplicate("a", 2028)
+
+      assert {:ok, ^at_limit} = cast(at_limit)
+
+      assert {:error, [message: "must be at most %{max} bytes long", max: 2048]} =
+               cast(at_limit <> "a")
+    end
+
+    test "the limit is a constraint" do
+      assert {:error, [message: _message, max: 30]} =
+               cast("https://example.com/a/long/path/here", max_length: 30)
+    end
+  end
+
   describe "normalization" do
     test "the scheme and host are lowercased" do
       assert {:ok, "https://example.com/Path"} = cast("HTTPS://Example.COM/Path")

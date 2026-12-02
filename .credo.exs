@@ -26,6 +26,7 @@
         # In the latter case `**/*.{ex,exs}` will be used.
         #
         included: [
+          "credo/",
           "lib/",
           "src/",
           "test/",
@@ -45,7 +46,7 @@
       # If you create your own checks, you must specify the source files for
       # them here, so they can be loaded by Credo before running the analysis.
       #
-      requires: [],
+      requires: ["credo/checks/**/*.ex"],
       #
       # If you want to enforce a style guide and need a more traditional linting
       # experience, you can change `strict` to `true` below:
@@ -194,6 +195,7 @@
           {AshCredo.Check.Refactor.DirectiveInFunctionBody, []},
           {AshCredo.Check.Refactor.UseCodeInterface, []},
           {AshCredo.Check.Warning.ActorOnCallOptions, []},
+          {Varsel.Credo.Check.UnboundedAttribute, []},
           # Flag every `authorize?: false` in the app; only tests (factories,
           # setup) and dev tooling under dev/ are allowed to bypass. Legitimate
           # app-code bypasses use a system actor + bypass policy, or an inline

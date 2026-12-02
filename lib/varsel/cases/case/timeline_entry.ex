@@ -26,6 +26,7 @@ defmodule Varsel.Cases.Case.TimelineEntry do
 
     attribute :value_md, :string do
       description "Markdown description of the event; rendered to plain text."
+      constraints max_length: 4096
       allow_nil? false
       public? true
     end

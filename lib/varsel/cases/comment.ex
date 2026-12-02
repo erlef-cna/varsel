@@ -263,6 +263,7 @@ defmodule Varsel.Cases.Comment do
 
     attribute :github_author_login, :string do
       description "The GitHub login that wrote the comment, for a comment read from an advisory."
+      constraints max_length: 100
       public? true
     end
 

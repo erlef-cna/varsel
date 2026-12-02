@@ -62,6 +62,7 @@ defmodule Varsel.CWE.CweMetadata do
     end
 
     attribute :last_modified, :string do
+      constraints max_length: 100
       allow_nil? true
       public? true
       description "HTTP Last-Modified header value from the last successful CWE catalog download."

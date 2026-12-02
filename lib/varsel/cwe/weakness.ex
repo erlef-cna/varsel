@@ -177,6 +177,7 @@ defmodule Varsel.CWE.Weakness do
     end
 
     attribute :name, :string do
+      constraints max_length: 1_000
       allow_nil? false
       public? true
     end
@@ -192,22 +193,26 @@ defmodule Varsel.CWE.Weakness do
     end
 
     attribute :description, :string do
+      constraints max_length: 200_000
       allow_nil? false
       public? true
     end
 
     attribute :extended_description, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
     end
 
     attribute :potential_mitigations, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
       description "Concatenated plain-text description of all mitigation phases and strategies."
     end
 
     attribute :common_consequences, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
       description "Concatenated plain-text description of scopes and impacts."

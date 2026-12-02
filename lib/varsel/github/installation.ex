@@ -243,6 +243,7 @@ defmodule Varsel.GitHub.Installation do
 
     attribute :account, :ci_string do
       description "The login of the account the App is installed on."
+      constraints max_length: 100
       allow_nil? false
       public? true
     end

@@ -422,12 +422,14 @@ defmodule Varsel.Cases.AffectedPackage do
 
     attribute :vendor, :string do
       description ~s{Rendered as affected[].vendor (e.g. "Erlang", "ash-project").}
+      constraints max_length: 512
       allow_nil? false
       public? true
     end
 
     attribute :product, :string do
       description ~s{Rendered as affected[].product (e.g. "OTP", "ash_authentication_phoenix").}
+      constraints max_length: 512
       allow_nil? false
       public? true
     end
@@ -439,6 +441,8 @@ defmodule Varsel.Cases.AffectedPackage do
     end
 
     attribute :cpe, :string do
+      constraints max_length: 2048
+
       description """
       CPE 2.3 base string (affected[].cpes). Defaults to
       cpe:2.3:a:<vendor>:<product>:*:*:*:*:*:*:*:* at render time when nil.
@@ -448,6 +452,8 @@ defmodule Varsel.Cases.AffectedPackage do
     end
 
     attribute :program_files, {:array, ProgramFile} do
+      constraints max_length: 500
+
       description """
       Affected source files with the modules/routines each contributes
       (affected[].programFiles/modules/programRoutines). Paths are
@@ -463,6 +469,7 @@ defmodule Varsel.Cases.AffectedPackage do
 
     attribute :platforms, {:array, :string} do
       description "Affected platforms (affected[].platforms). Rarely used."
+      constraints max_length: 100, items: [max_length: 1024]
       allow_nil? false
       default []
       public? true
@@ -529,6 +536,8 @@ defmodule Varsel.Cases.AffectedPackage do
       public? true
     end
 
+    # Computed by the application from the repository it cloned.
+    # credo:disable-for-next-line Varsel.Credo.Check.UnboundedAttribute
     attribute :derivation_cache, :map do
       description "Latest derivation result (per-channel version ranges). Never authoritative."
     end

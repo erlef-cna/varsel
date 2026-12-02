@@ -133,6 +133,7 @@ defmodule Varsel.CWE.WeaknessRelationship do
     end
 
     attribute :ordinal, :string do
+      constraints max_length: 100
       allow_nil? true
       public? true
     end

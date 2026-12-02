@@ -1151,11 +1151,16 @@ defmodule Varsel.CVE.CveRecord do
       select_by_default? false
     end
 
+    # MITRE's answer for one reserved ID.
+    # credo:disable-for-next-line Varsel.Credo.Check.UnboundedAttribute
     attribute :reservation_json, :map do
       description "Raw MITRE reservation object. Present from the :reserved state onward."
       public? true
     end
 
+    # The publish validation refuses a record over its size limit, and an
+    # import stores the record MITRE holds.
+    # credo:disable-for-next-line Varsel.Credo.Check.UnboundedAttribute
     attribute :cve_json, :map do
       description "Full MITRE CVE record. Populated once the record is published."
       public? true
@@ -1189,6 +1194,7 @@ defmodule Varsel.CVE.CveRecord do
 
     attribute :rejection_reason, :string do
       description "Why this CVE ID was rejected."
+      constraints max_length: 2_000
       public? true
     end
 
@@ -1199,6 +1205,7 @@ defmodule Varsel.CVE.CveRecord do
 
     attribute :withhold_reason, :string do
       description "What this CVE ID is being held for outside this system."
+      constraints max_length: 2_000
       public? true
     end
 

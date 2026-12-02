@@ -532,11 +532,13 @@ defmodule Varsel.Accounts.User do
     # differently, and neither this nor the check against the addresses a
     # user's providers reported would notice.
     attribute :notification_email, Ash.Type.CiString do
+      constraints max_length: 254
       public? true
       allow_nil? true
     end
 
     attribute :name, :string do
+      constraints max_length: 255
       public? true
       allow_nil? true
     end
@@ -548,12 +550,14 @@ defmodule Varsel.Accounts.User do
 
     attribute :credit_name, :string do
       description "The name the user asks to be credited as; the display name when unset."
+      constraints max_length: 4096
       public? true
       allow_nil? true
     end
 
     attribute :credit_organization, :string do
       description "The affiliation the user asks to be credited with."
+      constraints max_length: 4096
       public? true
       allow_nil? true
     end
@@ -567,6 +571,7 @@ defmodule Varsel.Accounts.User do
 
     attribute :notification_preferences, {:array, Preference} do
       description "Per-kind in-app/email opt-in. A kind absent here defaults to both channels on."
+      constraints max_length: 100
       allow_nil? false
       default []
       public? true

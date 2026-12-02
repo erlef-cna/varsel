@@ -179,6 +179,7 @@ defmodule Varsel.CAPEC.AttackPattern do
     end
 
     attribute :name, :string do
+      constraints max_length: 1_000
       allow_nil? false
       public? true
     end
@@ -194,11 +195,13 @@ defmodule Varsel.CAPEC.AttackPattern do
     end
 
     attribute :description, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
     end
 
     attribute :extended_description, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
     end
@@ -214,18 +217,21 @@ defmodule Varsel.CAPEC.AttackPattern do
     end
 
     attribute :prerequisites, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
       description "Concatenated plain-text prerequisites for this attack pattern."
     end
 
     attribute :mitigations, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
       description "Concatenated plain-text description of mitigations."
     end
 
     attribute :consequences, :string do
+      constraints max_length: 200_000
       allow_nil? true
       public? true
       description "Concatenated plain-text description of scopes and impacts."

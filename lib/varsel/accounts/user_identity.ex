@@ -241,6 +241,7 @@ defmodule Varsel.Accounts.UserIdentity do
     # differently, and the constraint above has to see those as one. The
     # original casing is kept so the address is shown back as it was given.
     attribute :email, CiString do
+      constraints max_length: 254
       public? false
       allow_nil? true
     end
@@ -249,6 +250,7 @@ defmodule Varsel.Accounts.UserIdentity do
     # identity. Case-insensitive for the same reason: both providers treat
     # handles that way, and hexpm lowercases them outright.
     attribute :username, CiString do
+      constraints max_length: 100
       public? false
       allow_nil? true
     end
