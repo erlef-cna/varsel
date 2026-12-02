@@ -150,7 +150,7 @@ access says otherwise (`release.ex`).
 | Anonymous read surface (CVE/OSV JSON, HTML, feeds, sitemap, CWE browser) | `/cves`, `/osv`, `/`, `/feed.*`, `/sitemap.xml`, `/common-weaknesses/:view_id[/:cwe_id]` | DB reads | **Yes** |
 | Authenticated API (GraphQL, MCP) — login-gated even for read tools | `/gql`, `/mcp` | DB reads/writes, workbench tools | **Yes** |
 | GraphQL websocket — login-gated like `/gql` | `/ws/gql` | DB reads/writes under policy | **Yes** |
-| CVE validation actions — any authenticated user | `validate_cve_record*` (GraphQL + MCP) | **cvelint subprocess**, **hex.pm egress** | **Yes — §6** |
+| CVE validation actions — any authenticated user | `validate_cve_record*` (MCP), `validate_cve*` (GraphQL) | **cvelint subprocess**, **hex.pm egress** | **Yes — §6** |
 | Auth surface (GitHub **and Hex.pm** OAuth login, OAuth 2.1 server, API keys, sessions) | `/auth`, `/oauth/*`, `/sign-in`, `/settings/tokens`, `/settings/account` | GitHub + Hex.pm IdPs, DB, **CIMD egress** | **Yes — §6** |
 | Account linking (attach a second provider to an existing account) | `/settings/account/link/start/:strategy` | IdP, DB | **Yes — §6** |
 | CNA workbench (cases, reports, CVE lifecycle, user mgmt, notifications) — LiveView + GraphQL/MCP tools | `/cases`, `/users`, `/cves`, `/notifications`, `/settings/notifications`, GraphQL/MCP POC tools | DB, **MITRE API**, **git egress** | **Yes** |
@@ -164,17 +164,19 @@ access says otherwise (`release.ex`).
 ### Unauthenticated LiveViews
 
 Part of the anonymous surface is served over a socket rather than a plain
-response. Three LiveViews mount without a login:
+response. Every LiveView mounts for any caller, and the first action it runs
+decides (§4). Three serve content to an anonymous caller:
 
 | LiveView | Reached by | Mounted with |
 | --- | --- | --- |
-| CVE list (`CveListLive`) | its own route, `/cves` | route params |
+| CVE list (`CveListLive`) | its own route, `/cves` | the `q` and `offset` query params |
 | CWE browser's CVE table (`CommonWeaknessesCveTableLive`) | `live_render` from the `/common-weaknesses` pages | a view id and a CWE id |
 | Affected-version checker (`AffectedCheckerLive`) | `live_render` from the CVE detail page | the record's affected-package list |
 
-There is **no plugin/extension/user-defined-function loader.** Tool exposure
-over MCP/GraphQL is a fixed, compile-time list (`router.ex`); there is no
-dynamic code loading from any actor.
+There is **no plugin/extension/user-defined-function loader.** The MCP tool
+list (`router.ex`) and the GraphQL queries and mutations (the domains'
+`graphql` blocks) are fixed at compile time; there is no dynamic code loading
+from any actor.
 
 ---
 
