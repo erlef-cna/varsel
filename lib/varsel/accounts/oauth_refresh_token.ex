@@ -58,6 +58,16 @@ defmodule Varsel.Accounts.OauthRefreshToken do
     bypass AshAuthentication.Checks.AshAuthenticationInteraction do
       authorize_if always()
     end
+
+    # A user sees and revokes their own refresh tokens, and nobody else's.
+    policy action([:read, :revoke]) do
+      access_type :strict
+      authorize_if actor_present()
+    end
+
+    policy action([:read, :revoke]) do
+      authorize_if expr(user_id == ^actor(:id))
+    end
   end
 
   # Token carries its own explicit expires_at/revoked_at lifecycle; generic

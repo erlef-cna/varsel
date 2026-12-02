@@ -62,6 +62,9 @@ the surface URL (RFC 8707). A token for the other surface is rejected with
 `401`. A token without the surface's scope is rejected with
 `403 insufficient_scope`.
 
+To end a client's access, revoke it under *Connected applications* in your
+[account settings](/settings/account){rel=nofollow}.
+
 ## Personal API Tokens
 
 For clients without OAuth support, create a personal access token under

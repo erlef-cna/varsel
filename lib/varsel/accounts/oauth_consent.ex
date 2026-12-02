@@ -34,6 +34,16 @@ defmodule Varsel.Accounts.OauthConsent do
     bypass AshAuthentication.Checks.AshAuthenticationInteraction do
       authorize_if always()
     end
+
+    # A user sees and withdraws their own consents, and nobody else's.
+    policy action([:read, :destroy]) do
+      access_type :strict
+      authorize_if actor_present()
+    end
+
+    policy action([:read, :destroy]) do
+      authorize_if expr(user_id == ^actor(:id))
+    end
   end
 
   # Consent record carries its own explicit granted_at; generic

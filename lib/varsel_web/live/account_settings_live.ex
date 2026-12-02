@@ -40,7 +40,8 @@ defmodule VarselWeb.AccountSettingsLive do
        github_app_slug: App.slug()
      )
      |> keep_live(:account, &load_account/1, subscribe: topics, after_fetch: &fetched/2)
-     |> assign_sessions()}
+     |> assign_sessions()
+     |> assign_oauth_clients()}
   end
 
   @impl Phoenix.LiveView
@@ -165,6 +166,27 @@ defmodule VarselWeb.AccountSettingsLive do
     {:noreply, assign_sessions(socket)}
   end
 
+  def handle_event("revoke_oauth_client", %{"client_id" => client_id}, socket) do
+    actor = socket.assigns.current_user
+
+    socket =
+      case Enum.find(socket.assigns.oauth_clients, &(&1.client.id == client_id)) do
+        nil ->
+          put_flash(socket, :error, "That application no longer has access.")
+
+        %{client: client} ->
+          case Accounts.revoke_oauth_client_access(client, actor: actor) do
+            {:ok, _client} ->
+              put_flash(socket, :info, "Access revoked for #{client.client_name}.")
+
+            {:error, _error} ->
+              put_flash(socket, :error, "Could not revoke that access.")
+          end
+      end
+
+    {:noreply, assign_oauth_clients(socket)}
+  end
+
   defp revoke_session(socket, actor, jti) do
     case revoke(actor, jti) do
       :ok -> put_flash(socket, :info, "Session signed out.")
@@ -179,6 +201,45 @@ defmodule VarselWeb.AccountSettingsLive do
 
   defp count_phrase(1), do: "1 other session"
   defp count_phrase(count), do: "#{count} other sessions"
+
+  defp assign_oauth_clients(socket) do
+    actor = socket.assigns.current_user
+
+    oauth_clients =
+      [actor: actor]
+      |> Accounts.list_authorized_oauth_clients!()
+      |> Enum.map(fn client ->
+        %{
+          client: client,
+          origin: oauth_client_origin(client),
+          scopes: oauth_scopes(client),
+          granted_at: client.consents |> Enum.map(& &1.granted_at) |> Enum.max(DateTime, fn -> nil end),
+          revocable?: Accounts.can_revoke_oauth_client_access?(actor, client)
+        }
+      end)
+
+    assign(socket, oauth_clients: oauth_clients)
+  end
+
+  # The name is whatever the client chose at registration. The host of its
+  # metadata document or redirect URI is what tells two clients apart.
+  defp oauth_client_origin(%{cimd_url: cimd_url}) when is_binary(cimd_url), do: uri_host(cimd_url)
+  defp oauth_client_origin(%{redirect_uris: [redirect_uri | _rest]}), do: uri_host(redirect_uri)
+  defp oauth_client_origin(_client), do: nil
+
+  defp uri_host(uri) do
+    case URI.new(uri) do
+      {:ok, %URI{host: host}} when is_binary(host) and host != "" -> host
+      _no_host -> nil
+    end
+  end
+
+  defp oauth_scopes(client) do
+    (client.consents ++ client.live_refresh_tokens)
+    |> Enum.flat_map(&String.split(&1.scope, " ", trim: true))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
 
   # The current session is shown but not revocable; sign out ends that one.
   defp assign_sessions(socket) do
@@ -505,6 +566,52 @@ defmodule VarselWeb.AccountSettingsLive do
           >
             Sign out everywhere else
           </button>
+        </.panel>
+
+        <.panel id="oauth-clients">
+          <:title>Connected applications</:title>
+          <p class="text-sm text-base-content/60 mb-3">
+            Applications you allowed to use the API or the MCP server as you. Revoking
+            one ends its access and makes it ask you again. A token it already holds
+            can keep working for up to an hour.
+          </p>
+
+          <p :if={@oauth_clients == []} id="oauth-clients-empty" class="text-sm text-base-content/60">
+            No application has access.
+          </p>
+
+          <ul :if={@oauth_clients != []} class="divide-y divide-base-300">
+            <li
+              :for={entry <- @oauth_clients}
+              id={"oauth-client-#{entry.client.id}"}
+              class="flex items-center gap-3 py-2"
+            >
+              <div class="min-w-0">
+                <p class="flex items-center gap-2">
+                  <span class="font-medium truncate">{entry.client.client_name}</span>
+                  <span :for={scope <- entry.scopes} class="badge badge-sm badge-ghost shrink-0">
+                    {scope}
+                  </span>
+                </p>
+                <p class="text-xs text-base-content/60">
+                  <span :if={entry.origin}>{entry.origin} · </span>
+                  <span :if={entry.granted_at}>allowed {format_datetime(entry.granted_at)}</span>
+                  <span :if={entry.client.live_refresh_tokens == []}> · no active token</span>
+                </p>
+              </div>
+              <button
+                :if={entry.revocable?}
+                id={"revoke-oauth-client-#{entry.client.id}"}
+                type="button"
+                phx-click="revoke_oauth_client"
+                phx-value-client_id={entry.client.id}
+                data-confirm={"Revoke access for #{entry.client.client_name}?"}
+                class="btn btn-xs btn-ghost ml-auto"
+              >
+                Revoke
+              </button>
+            </li>
+          </ul>
         </.panel>
 
         <.panel class="border-error/40">

@@ -1383,8 +1383,10 @@ number.
     it each MCP tool the POC may run, publishing and role changes included.
   - The consent is stored per client and scope. A later authorization for the
     same pair issues a code with no consent screen.
-  - A user cannot see or withdraw a consent or a refresh token in the app.
-    Only the client can revoke, at `/oauth/revoke`.
+  - A user sees the clients that hold access for them on the account page,
+    and revokes one there. That ends its refresh tokens, its consent and its
+    pending codes for that user alone. An access token already issued works
+    until it expires.
   - An access token lives 1 hour and a refresh token 30 days. The token never
     exceeds the user's current role (`P-OAUTH-AUD`).
 
