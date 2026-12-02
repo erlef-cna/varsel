@@ -103,7 +103,8 @@ the platform edge, not in the app.
   they see nothing until someone assigns them to one, or a POC puts it on a
   pre-disclosure list they subscribe to. Either grants read, propose, comment
   and react to comments on **that case only** — never a direct write, never
-  resolving a proposal, never a lifecycle action. One exception: an assigned
+  resolving a proposal, and no lifecycle action but the withdrawal above. One
+  exception to the write rule: an assigned
   user may read the case's linked GitHub advisory again, which writes the
   stored copy (`GitHubAdvisoryLink.refresh`).
 - **Supporter** — a CNA collaborator. Opens cases, and on the cases they are
@@ -284,8 +285,9 @@ The **primary trust boundary is authentication + role**. Every Ash resource
 is guarded by `Ash.Policy.Authorizer`, with two exceptions named below:
 `CveValidation`, which holds no data, and the audit trail's version resources,
 which no surface exposes. The web pipelines
-(`router.ex`) resolve an actor from one of three credential types (API key,
-session JWT, OAuth 2.1 bearer) and every action re-applies its policy. There
+(`router.ex`) resolve a user from one of three credential types (API key,
+session JWT, OAuth 2.1 bearer) and every action re-applies its policy. Two
+more tokens name a system or a single request, and are described below. There
 is no "inside the app, everything is trusted" zone — even LiveView mounts
 re-run authorization on refetch (pervasive `policies do` blocks; `config.exs`
 sets `no_filter_static_forbidden_reads?: false`).
@@ -425,7 +427,7 @@ moment. (`socket_disconnect.ex`, `disconnect_sockets.ex`, `graphql_socket.ex`)
    GitHub advisory the same way through `Case.submit_from_github_advisory`:
    the advisory is read from GitHub as them (§6), and the case opens with its
    title and linked to it, with no report.
-3. **hex.pm report intake** — hex.pm (service token, no actor) →
+3. **hex.pm report intake** — hex.pm (service token, no user) →
    `Case.submit_report_from_hex` → report, and a case in `:submitted` that gives the
    reporter and the maintainers hex.pm named access at once: an assignment
    for a handle someone here owns, a case invite (and its email) for any
@@ -433,7 +435,7 @@ moment. (`socket_disconnect.ex`, `disconnect_sockets.ex`, `graphql_socket.ex`)
    never signed up here**: the app's only store of personal data about
    non-users. (`P-CONTACT`; `hex_report_controller.ex`, `take_report.ex`,
    `admit_named_people.ex`)
-4. **hex.pm erasure notice** — hex.pm (service token, no actor) →
+4. **hex.pm erasure notice** — hex.pm (service token, no user) →
    `erase_hex_contact` → clears the address on the hex.pm case invites
    matching the username or address.
    (`hex_erasure_controller.ex`, `case_invite.ex`)
@@ -478,8 +480,8 @@ claims:
   and one that reaches a non-public address is in model outright. Volume is
   §3. (`oauth2_server.ex`)
 - **Report intake** — reachable by **any authenticated user**. `report_json`
-  is fully attacker-controlled at that privilege; downstream sinks (email,
-  triage UI) are the question.
+  is fully attacker-controlled at that privilege; the downstream sink, the
+  triage UI, is the question.
 - **hex.pm report intake and erasure notice** (`POST /api/hex/reports`,
   `POST /api/hex/erasures`) — reachable by **anyone holding a signing key
   from the configured key set**, and by no one else. The ES256 service token
@@ -498,7 +500,8 @@ claims:
   recorded. Only a POC who may run the action the request stands in for, on
   that case or link, prepares one. An open names neither, since the case does
   not exist until the answer arrives. The POC role alone authorizes it, which
-  is the question `open_from_github_advisory` asks as well. The holder can
+  is the question `open_from_github_advisory_attested` asks as well. The
+  holder can
   read that request's body, which is case content a push or report would
   send, and post one answer. A finding premised on reaching either step
   without the token is out of model unless the token check itself is
@@ -873,7 +876,10 @@ prioritization of a dependency bump; it does not change the disposition.
     clears it; a stale address never keeps receiving mail, and never squats on
     the uniqueness that would block the account that legitimately holds it
     next (`reconcile_user_notification_email.ex`).
-- **An attacker with database or host access.** Beneath the app's boundary.
+- **An attacker with database, host or private-network access.** Beneath the
+  app's boundary (§3).
+- **A holder of a hex.pm intake signing key.** The key set is trusted
+  absolutely (§10 item 10).
 - **A network attacker without TLS-break capability.** TLS is assumed intact
   (terminated at the edge).
 
@@ -891,7 +897,9 @@ build** (`MIX_ENV=prod`) — a build that ships the mock login (§5a) provides
 none of the authorization properties, by construction rather than by defect.
 
 1. **`P-AUTHZ`. Role-scoped authorization on every resource.**
-   Every action is policy-gated; the caller roles in §2 hold. Nothing
+   Every action on a resource with an authorizer is policy-gated, and §4
+   names the two kinds of resource without one; the caller roles in §2 hold.
+   Nothing
    runs with `authorize?: false`: outside `test/` and `dev/` the flag is
    banned by the `AshCredo.Check.Warning.AuthorizeFalse` credo check
    (`.credo.exs`), and app code carries no use of it. Internal operations
@@ -981,8 +989,10 @@ none of the authorization properties, by construction rather than by defect.
    comment and react but never write directly, and never resolve a proposal.
    Only a POC creates a list or a subscription, puts a case on a list, or
    writes a selector list's patterns. Only a POC or a supporter assigned to
-   the case adds a person to it. So no one grants themselves any of these
-   rights.
+   the case adds a person to it. Intake is the other way onto a case: a
+   report's submitter is assigned to the case it opens, and the people that
+   hex.pm names on a report get access to that case. So no one grants
+   themselves any of these rights on a case that exists.
    - *Violation symptom:* a supporter reads or edits a case they are neither
      assigned to nor subscribed to through a list; a role-less user or a list
      subscriber edits a case, accepts a proposal, or gains access to a case
@@ -1034,8 +1044,9 @@ none of the authorization properties, by construction rather than by defect.
    it just read. Five places revoke, and none takes a `jti` from a caller
    unchecked: the account page (checked as above), sign-out (the jti of the
    session making the request), account deletion and account merge (every
-   token of the account that goes away), and the manual GitHub request's
-   answer step (the request's own one-time token, §4).
+   token of the account that goes away; only an operator at the release
+   console merges accounts), and the manual GitHub request's answer step (the
+   request's own one-time token, §4).
    None is exposed over GraphQL, MCP or the JSON API. So a triager checking
    this property reads those call sites rather than a policy, and any *new*
    caller of `revoke_jti` would have to bring its own check.
@@ -1073,6 +1084,8 @@ none of the authorization properties, by construction rather than by defect.
    author-supplied `class` and `style` while keeping safe author HTML. The
    strict app-wide CSP
    (`script-src 'self'`, no `unsafe-inline`) is an independent second layer.
+   One `raw/1` sink is outside that pass: `code_block/1`, whose highlighter
+   escapes its input (§6a).
    - *Violation symptom:* stored XSS — content executes script in a viewer's
      session — or stored content draws its own layout over the page.
    - *Tier:* `security-critical`.
@@ -1105,8 +1118,9 @@ none of the authorization properties, by construction rather than by defect.
    asynchronous, concurrent hits on different nodes can each be allowed before
    the other's broadcast lands.
    The rate cap is an **abuse mitigation, not a guarantee**: what is claimed
-   is that the two checks run on every path into report intake, not that the
-   counter is exact. A submission slipping past the cap — after a restart
+   is that the size check runs on every path into report intake and the rate
+   check on both paths open to a user, not that the counter is exact. The
+   hex.pm path has no rate check. A submission slipping past the cap — after a restart
    cleared the counters, or by racing two nodes — is not by itself a
    vulnerability, and report volume as a route to denial of service is out of
    scope entirely (§3).
@@ -1194,7 +1208,7 @@ none of the authorization properties, by construction rather than by defect.
    versions included. Its only affordance sits beside the diff to the
    published record (`case_record_live.ex`).
    Every update on the three state-machine resources carries the optimistic
-   lock described in §4: a write from a snapshot the database has moved past
+   lock described in §4, apart from the six `Case` updates that §4 names: a write from a snapshot the database has moved past
    is refused and rolls back whole, so no lifecycle decision or content edit
    can silently overwrite a newer row. Transitions validate against the
    stored row as well.
@@ -1355,8 +1369,8 @@ number.
   through registration; the §8 caps bound the *size* of what is stored, never
   the count (§3).
 - **`D-OVERRIDE`. `cna_override` is an intentional escape hatch, not a validated surface.**
-  A POC can override any rendered CNA field via a merge patch; correctness of
-  the result is the POC's responsibility.
+  A POC or an assigned supporter can override any rendered CNA field via a
+  merge patch; correctness of the result is their responsibility.
 
 **False friends — features that look like a security boundary but are not:**
 
@@ -1501,7 +1515,7 @@ means the **CNA operator/deployer**, and — for the last item only — anyone
   resolves to a private/internal range — on top of the POC/assignee privilege
   bound.
 - **Assuming `cna_override` output is validated.** It is a raw merge patch;
-  a POC can produce a malformed/non-standard container. *Instead:* rely on the
+  its author can produce a malformed/non-standard container. *Instead:* rely on the
   `ValidCveRecord`/cvelint/schema validation that still runs on
   `request_publish`.
 - **Treating a supporter as low-trust.** A supporter assigned to a case can
@@ -1543,7 +1557,7 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
 - Making Varsel **multi-tenant** or self-hostable by third-party CNAs.
 - Accepting a **new attacker-controllable input** that reaches a subprocess,
   a network egress, or an unsafe render sink — especially any new consumer of
-  `report_json` beyond email/triage, or any new `unsafe: true` render path.
+  `report_json` beyond the triage UI, or any new `unsafe: true` render path.
 - **Taking on volume-based DoS as a goal** — adding in-app rate limiting to a
   surface beyond report submission, or otherwise defending request volume in
   the application rather than at the edge. That moves the surface out of §3
