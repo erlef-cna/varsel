@@ -574,7 +574,9 @@ graph walk runs inside a per-`repo_url` GenServer
 (`Varsel.Cases.Derivation.GitRepo.Server`, started on demand under a
 Registry + DynamicSupervisor), so one slow or hostile `repo_url` occupies
 only its own server while other repositories derive concurrently. The
-per-derivation bounds in §8 cap a single walk. Each server holds its
+bounds in §8 cap a single server: its work time, its memory and its walk. A
+server that passes its time or memory bound is killed and not restarted.
+Each server holds its
 repository's commit-object store in memory for its lifetime and releases it
 when it expires, so memory grows with the number of **distinct URLs derived
 within one TTL window** — there is no count-based eviction. That is bounded
@@ -625,7 +627,7 @@ from controlling only its size.
 | `GitHubManualRequest.complete` (`/api/github/manual/:id/result`) | the posted JSON, GitHub's answer as the command relays it | data + size | **Yes — whoever holds the request's one-time token** (§4), on the POC's attestation that it is GitHub's answer; nothing reads it again from GitHub | JSON only, bounded by the endpoint parser like every request body. Accepted only as an advisory whose `html_url` names the request's repository and, where the request names one, its GHSA id. Then stored whole on the case's link as the POC, as a read from GitHub is, and on a pull its fields taken onto the case through the case's own actions. It reaches the same diff and the same sanitizing sinks of §6a as an advisory Varsel read itself (`answer_names_request.ex`, `record_answer.ex`, `store_advisory.ex`, `pull.ex`) |
 | `VersionEvent` | `commit_sha` | data | Yes — POC / assigned supporter | Regex-constrained to hex SHA before git use (`affected_package.ex`) |
 | `CveRecord.request_publish` / `update` | `cve_json` (CNA container) | data | POC only | Validated (`ValidCveRecord`, cvelint, schema) then pushed to MITRE |
-| `CveValidation.validate*` | `cve_json` | data | **Yes — any authenticated user** | **cvelint subprocess** (piped to stdin; argv, not shell) and **hex.pm lookups** keyed on package names taken from the JSON. No policy authorizer on this resource; the login gate is the control (§4) |
+| `CveValidation.validate*` | `cve_json` | data + size | **Yes — any authenticated user** | **cvelint subprocess** (piped to stdin; argv, not shell) and **hex.pm lookups** keyed on package names taken from the JSON. The record size, the subprocess run time and the number of lookups are each capped (§8). No policy authorizer on this resource; the login gate is the control (§4) |
 | `Case.cna_override` | RFC 7396 merge patch on rendered container | data | POC / assigned supporter | Applied as last render step; can override any rendered field (`case.ex`) |
 | GitHub OAuth | `user_info` (sub, preferred_username, name, email) | data | IdP-supplied, verified by GitHub | Stored as `github_id/handle/name/email`; `handle` later in a client-side `img`/link |
 | Hex.pm OAuth | `user_info` (username as `sub`, email) | data | IdP-supplied by Hex.pm | Identity keyed on the **username**, since Hex.pm exposes no numeric id and offers no way to rename an account (§7). Email is opt-in-public there, so it is usually absent and is never used to match an account |
@@ -653,7 +655,9 @@ a single oversized payload is rejected. Submission *rate* is bounded for the
 least trusted reporters only: a role-less user gets a daily allowance
 (property 10). Users holding a CNA role, and every other endpoint, remain
 unbounded in-app (§3). Git derivation fetches an entire commit
-graph (`tree:0`, no blobs) from `repo_url`. Every one of these bounds is
+graph (`tree:0`, no blobs) from `repo_url`. The filter is a request that a
+host can ignore, so the server's time and memory bounds are what hold. Every
+one of these bounds is
 listed with its current value in §8. (`report_json_size.ex`, `git_repo.ex`)
 
 ### Contract dimensions
@@ -1206,13 +1210,17 @@ number.
 
 | Guardrail | Bound |
 | --- | --- |
-| Git derivation, per call | 10 min timeout |
+| Derivation server, per clone, refresh or refetch | killed after 5 min |
+| Derivation server, memory | killed past 512 MiB of heap and binaries |
 | Derivation server, per repository | 900 s TTL |
 | Commit-graph walk | 250k commits |
 | Orphaned Oban jobs | `Lifeline` rescue at 30 min |
 | `report_json` | 256 KiB, configurable |
 | Report and advisory submissions, role-less user | 25 per 24 h, together |
-| Free-text and markdown fields | `max_length` on every one |
+| `cve_json` given to a validation action | 1 MiB |
+| `cvelint` run | 2 s, and a 1 MiB report |
+| hex.pm lookups, per validation | 20 package names, 5 s per request |
+| Stored strings, lists and caller-written maps | a length, item-count or encoded-size constraint on each, enforced by the `UnboundedAttribute` credo check |
 
 - *Violation symptom:* an operation outruns its bound, or a bound the table
   claims turns out to be absent.
