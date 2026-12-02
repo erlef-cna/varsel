@@ -26,7 +26,8 @@ SPDX-License-Identifier: Apache-2.0
   are closed citing this document, quoting the section.
 
 Parenthetical file references (e.g. `(router.ex)`) point at the code a claim
-rests on.
+rests on. Each §8 property has a stable ID (`P-…`). Cite the ID, since the
+numbers can change.
 
 **What Varsel is.** Varsel is a Phoenix/LiveView application (Elixir, on the
 Ash framework, PostgreSQL, Oban) that manages the full lifecycle of CVE
@@ -227,7 +228,7 @@ from any actor.
   be called often enough to degrade the service is out of model, whatever the
   endpoint. The one in-app exception, a daily cap on report submission below a
   CNA role, is an abuse mitigation for a surface that stores rows — not the
-  start of a general rate-limiting posture (property 10).
+  start of a general rate-limiting posture (`P-INTAKE`).
 
 ---
 
@@ -382,7 +383,7 @@ moment. (`socket_disconnect.ex`, `disconnect_sockets.ex`, `graphql_socket.ex`)
    for a handle someone here owns, a case invite (and its email) for any
    other. The invites carry **third-party email addresses for people who
    never signed up here**: the app's only store of personal data about
-   non-users. (§8 property 10a; `hex_report_controller.ex`, `take_report.ex`,
+   non-users. (`P-CONTACT`; `hex_report_controller.ex`, `take_report.ex`,
    `admit_named_people.ex`)
 2b. **hex.pm erasure notice** — hex.pm (service token, no actor) →
    `erase_hex_contact` → clears the address on the hex.pm case invites
@@ -501,7 +502,7 @@ claims:
   org-private — distribution is not exposed publicly, and reaching it is what
   §3 puts out of scope. Three controls travel over cluster PubSub: the socket
   disconnects when authority is withdrawn (§4), the report rate limit
-  (property 10) and the replay check on hex.pm service tokens. A node outside
+  (`P-INTAKE`) and the replay check on hex.pm service tokens. A node outside
   the cluster does not see them. (`env.sh.eex`, `release.yml`, `fly.toml`)
 - **Time/clock:** the git-derivation cache and OAuth token expiry rely on a
   monotonic and wall clock respectively; no assumption beyond a
@@ -647,7 +648,7 @@ from controlling only its size.
 | Account linking | `:strategy` path segment; `linking_from_user_id` **from the session** | data | Any authenticated user | Names the account by id from the signed session, not from `current_user`. Linking an identity another account already owns is refused (`resolve_oauth_identity.ex`) |
 | `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | **Yes — anonymous** | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address, refuses redirects, and caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b). A row last used more than 30 days ago is expunged. A row that was never used is not (the library's `expunge_expired` action) |
 | `POST /oauth/register` (dynamic client registration) | `client_name`, `redirect_uris` | data | **Yes — anonymous** | A stored client row, length-bound and capped at 10 redirect URIs (§8). The consent screen shows the name and the redirect URI, HTML-escaped (§6a). The redirect URI receives the authorization code, so it must be `https`, or `http` on a loopback host, and an authorization request must name a registered one. A registered row does not expire (`ClientMetadata`, `oauth_client.ex`) |
-| Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | **Yes — anonymous**; anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute **path** (property 17); a value that fails is dropped, not rewritten (`return_path.ex`) |
+| Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | **Yes — anonymous**; anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute **path** (`P-RETURN`); a value that fails is dropped, not rewritten (`return_path.ex`) |
 | MCP/GraphQL tool args | per tool | data | audience- and scope-gated bearer (mcp/gql) + role policy | Same Ash actions as above; no separate trust level |
 
 **No caller supplies executable code.** No public action takes a callback,
@@ -667,7 +668,7 @@ attacker-writable.
 capped at a configurable serialized size by the `ReportJsonSize` validation —
 a single oversized payload is rejected. Submission *rate* is bounded for the
 least trusted reporters only: a role-less user gets a daily allowance
-(property 10). Users holding a CNA role, and every other endpoint, remain
+(`P-INTAKE`). Users holding a CNA role, and every other endpoint, remain
 unbounded in-app (§3). Git derivation fetches an entire commit
 graph (`tree:0`, no blobs) from `repo_url`. The filter is a request that a
 host can ignore, so the server's time and memory bounds are what hold. Every
@@ -684,14 +685,14 @@ into the first row: the runtime answers them.
 | Dimension | Status | Boundary / conditions | Owned by |
 | --- | --- | --- | --- |
 | Memory bounds, numeric limits, reference lifecycle, cyclic topology, callback execution, untrusted deserialization | **N/A** | Memory-safe runtime; no caller-supplied code (§6); nothing deserializes an untrusted object graph. Inputs are JSON and typed action arguments. | §5, §6 |
-| Failure atomicity — database writes | **claimed** | An action commits or rolls back whole, hooks included. A write bound to a row the database has moved past is refused, not merged. | property 15 |
+| Failure atomicity — database writes | **claimed** | An action commits or rolls back whole, hooks included. A write bound to a row the database has moved past is refused, not merged. | `P-EDIT-STATE` |
 | Failure atomicity — outbound effects | **disclaimed** | Nothing rolls back a publish MITRE accepted, a mail the relay took, or a fetch that already connected. Retries may repeat them. | §9 |
-| Concurrency — editorial writes | **claimed** | Concurrent edits to the three state-machine resources serialize through an optimistic lock; the loser is refused. | property 15 |
+| Concurrency — editorial writes | **claimed** | Concurrent edits to the three state-machine resources serialize through an optimistic lock; the loser is refused. | `P-EDIT-STATE` |
 | Concurrency — derivation | **claimed** | One GenServer per `repo_url`, so a slow or hostile repository occupies only its own process. | §5 |
-| Concurrency — credential withdrawal | **claimed** | A socket or LiveView holds the actor it resolved at connect/mount; revoking the credential closes the connection rather than letting it act on. | §4, property 8 |
-| Resource use — per operation | **claimed** | Each derivation, report and subprocess call carries a hard bound. | §8, resource bound |
+| Concurrency — credential withdrawal | **claimed** | A socket or LiveView holds the actor it resolved at connect/mount; revoking the credential closes the connection rather than letting it act on. | §4, `P-SESSIONS` |
+| Resource use — per operation | **claimed** | Each derivation, report and subprocess call carries a hard bound. | `P-BOUNDS` |
 | Resource use — aggregate volume | **out of scope** | Resisting volume-based DoS is not a goal (§3). Nothing bounds how many operations an actor starts, how many rows they create, or how much outbound traffic they drive. One exception: report submission below a CNA role. | §3, §9 |
-| Rate-limit accuracy | **disclaimed** | The one in-app limit counts in ETS replicated across the cluster over PubSub: it resets on restart, and asynchronous replication lets concurrent hits on different nodes race past the cap. An abuse mitigation, not a guarantee. | property 10 |
+| Rate-limit accuracy | **disclaimed** | The one in-app limit counts in ETS replicated across the cluster over PubSub: it resets on restart, and asynchronous replication lets concurrent hits on different nodes race past the cap. An abuse mitigation, not a guarantee. | `P-INTAKE` |
 
 **Postconditions on failure.** A validation, policy or state-machine refusal
 leaves the row untouched, and a failure partway through a multi-step action
@@ -709,7 +710,7 @@ For a record in our own CNA container that is normally a POC or assignee. But
 `import_from_mitre` sweep upserts published records back over ours. It rarely
 happens, and the model does not lean on that: prose read back from a published
 record — `supportingMedia` HTML especially — is treated as content we did not
-necessarily author, and sanitized on that basis (property 9). A finding that
+necessarily author, and sanitized on that basis (`P-RENDER`). A finding that
 imported prose rendered unsanitized is `VALID`; a finding that MITRE *could
 alter* a record is `OUT-OF-MODEL: adversary-not-in-scope` (§7), since MITRE is
 a trusted integration partner.
@@ -813,7 +814,7 @@ prioritization of a dependency bump; it does not change the disposition.
   (DCR and CIMD are enabled) presenting a bearer token. Bounded by the token's
   resource and scope (`mcp` vs `gql`, enforced per surface) and the underlying
   user's role. Assumed to try: using a token minted for one surface on another
-  (blocked by audience and scope checks, property 6), or exceeding the user's role
+  (blocked by audience and scope checks, `P-OAUTH-AUD`), or exceeding the user's role
   (blocked by Ash policies). **In scope.**
 - **Whoever controls a repository a case names.** A POC or assignee chooses
   the `repo_url`, but the *contents* at that URL belong to whoever runs it,
@@ -872,7 +873,7 @@ restated as Varsel claims). Every property below is claimed for a **default
 build** (`MIX_ENV=prod`) — a build that ships the mock login (§5a) provides
 none of the authorization properties, by construction rather than by defect.
 
-1. **Role-scoped authorization on every resource.**
+1. **`P-AUTHZ`. Role-scoped authorization on every resource.**
    Every action is policy-gated; the caller roles in §2 hold. Nothing
    runs with `authorize?: false`: outside `test/` and `dev/` the flag is
    banned by the `AshCredo.Check.Warning.AuthorizeFalse` credo check
@@ -898,7 +899,7 @@ none of the authorization properties, by construction rather than by defect.
      and lifecycle; `high` (information disclosure) for cross-actor reads.
    - (all `policies do` blocks)
 
-2. **Publish authority is POC-only and cannot be reached below POC.**
+2. **`P-PUBLISH`. Publish authority is POC-only and cannot be reached below POC.**
    Only a POC can move a CVE toward MITRE (`request_publish`, `update`,
    `reject`), publish the enrichment of an upstream CVE
    (`publish_enrichment`), or move a case toward publication (`approve`,
@@ -913,7 +914,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `critical`.
    - (`cve_record.ex`, `case.ex`)
 
-3. **A CVE ID is taken once, and only while the case can still use it.**
+3. **`P-CVE-ID`. A CVE ID is taken once, and only while the case can still use it.**
    `assign_cve_id` refuses a case that already holds an ID and one that is
    published or closed, so a reserved identifier cannot be silently consumed
    by a case that has no further use for it. The rule is an action validation
@@ -937,7 +938,7 @@ none of the authorization properties, by construction rather than by defect.
    - (`case.ex`, `cve_id_assignable.ex`, `assign_cve_record.ex`,
      `cve_record.ex`, `handle_cve_record_on_close.ex`)
 
-4. **Field-level PII redaction on `User`.**
+4. **`P-USER-PII`. Field-level PII redaction on `User`.**
    A non-POC who reaches a `User` row through a permitted relationship sees
    the attribution fields — `:name`, `:github_username`, `:hex_username`,
    `:display_name`, `:avatar_url`, `:credit_name`, `:credit_organization`
@@ -954,7 +955,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high`.
    - (`user.ex`)
 
-5. **Case content is confined to the people on the case, and writing it
+5. **`P-CASE-ACCESS`. Case content is confined to the people on the case, and writing it
    additionally needs a role.**
    Reading a case and all its child rows requires POC, a `CaseAssignment` for
    that case, or a subscription to a pre-disclosure list that holds it.
@@ -972,7 +973,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high` (unpublished advisory content is embargoed).
    - (`case.ex`, `case_assignment.ex`, `proposal.ex`, `predisclosure/`)
 
-6. **OAuth separation between surfaces.**
+6. **`P-OAUTH-AUD`. OAuth separation between surfaces.**
    MCP and GraphQL are two protected resources (RFC 8707), `<host>/mcp` and
    `<host>/gql`. Each scope belongs to one resource, so the server issues no
    grant that spans both. An access token names its resource in `aud`. A
@@ -987,7 +988,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high`.
    - (`oauth2_server.ex`, `oauth_bearer_auth.ex`, `graphql_socket.ex`)
 
-7. **API keys and tokens stored hashed / redacted.**
+7. **`P-SECRETS`. API keys and tokens stored hashed / redacted.**
    Only a SHA-256 hash of an API key is persisted; the plaintext is shown
    once. Token `jti` and key hashes are `sensitive?`; error redaction is on
    (`redact_sensitive_values_in_errors?: true`). Phoenix filters a logged
@@ -998,7 +999,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high`.
    - (`api_key.ex`, `token.ex`, `config.exs`)
 
-8. **A user sees and ends their own sessions, and only their own.**
+8. **`P-SESSIONS`. A user sees and ends their own sessions, and only their own.**
    `/settings/account` lists the account's unexpired sign-in tokens and
    revokes them individually or all but the current one. The `:list_sessions`
    policy compares the requested subject to the actor's id, so a POC reaches
@@ -1044,7 +1045,7 @@ none of the authorization properties, by construction rather than by defect.
      `sign_in_details.ex`, `record_sign_in_details.ex`, `client_ip.ex`,
      `account_settings_live.ex`)
 
-9. **Stored-content rendering is sanitized before display.**
+9. **`P-RENDER`. Stored-content rendering is sanitized before display.**
    Every markdown/HTML render sink — case/report markdown
    (`Markdown.to_html`/`to_display_html`), CVE-record prose
    (`cve_view.ex` `markdown/1`), and imported `supportingMedia` HTML
@@ -1059,7 +1060,7 @@ none of the authorization properties, by construction rather than by defect.
      sanitizer + CSP.
    - (`markdown.ex`, `cve_view.ex`, `config.exs`)
 
-   **The XML surfaces are structurally safe.** The Atom and RSS feeds and the
+   **`P-XML`. The XML surfaces are structurally safe.** The Atom and RSS feeds and the
    sitemap are built as an XML tree and handed to an encoder (`Saxy`); no
    markup is concatenated anywhere in them. Every value lands as a text node
    or an attribute and is escaped by construction, so neither an advisory
@@ -1071,7 +1072,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high` (XML injection into a syndicated document).
    - (`feed_controller.ex`, `sitemap_controller.ex`)
 
-10. **Report intake is size-bounded, and rate-bounded below any CNA role.**
+10. **`P-INTAKE`. Report intake is size-bounded, and rate-bounded below any CNA role.**
    `report_json` is capped at a configurable serialized size; an oversized
    payload is rejected before persistence. A reporter with **no role**
    (`role == nil` — what every fresh sign-up is) additionally gets a daily
@@ -1097,7 +1098,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `moderate` (storage).
    - (`report_json_size.ex`, `rate_limit_reports.ex`, `hammer.ex`)
 
-10a. **Contact details a report names are visible to POCs only.**
+11. **`P-CONTACT`. Contact details a report names are visible to POCs only.**
    A report opens a case, and the people it names are on it from the start.
    Everyone on the case sees the others' names and provider handles, as on
    any case. A case invite's `email` is a POC-only field: anyone else on the
@@ -1111,7 +1112,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `moderate` (third-party PII disclosure).
    - (`case_invite.ex`, `take_report.ex`)
 
-11. **CSRF / clickjacking / cross-origin hardening on the browser surface.**
+12. **`P-BROWSER`. CSRF / clickjacking / cross-origin hardening on the browser surface.**
    `protect_from_forgery` on browser pipelines; `x-frame-options: DENY` +
    `frame-ancestors 'none'`; `permissions-policy`, COOP `same-origin`, CORP
    `same-site` (dropped only for the public JSON/feed data by design).
@@ -1120,7 +1121,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high`.
    - (`router.ex`, `security_headers.ex`, `public_resource.ex`)
 
-12. **Git egress reaches only a public address, at the moment it connects.**
+13. **`P-EGRESS`. Git egress reaches only a public address, at the moment it connects.**
    A `repo_url` is constrained to `https://` and to a host that resolves
    publicly. The clone re-resolves immediately before connecting and **pins to
    what that lookup returned**, so there is no window between the check and the
@@ -1141,7 +1142,7 @@ none of the authorization properties, by construction rather than by defect.
      (§9).
    - (`pinned_transport.ex`, `git_repo.ex`, `uri.ex`, `private_address.ex`)
 
-13. **Nothing a caller supplies reaches a shell.** The only subprocess is
+14. **`P-NO-SHELL`. Nothing a caller supplies reaches a shell.** The only subprocess is
    `cvelint`, executed directly with a fixed argument list; the record itself
    is written to its stdin, so no caller-supplied value is ever interpreted by
    a shell or used to build a path.
@@ -1150,7 +1151,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `critical` (command execution).
    - (`cvelint.ex`)
 
-14. **One provider cannot take over an account made with another.**
+15. **`P-IDENTITY`. One provider cannot take over an account made with another.**
    An identity is matched on `(strategy, sub)` and never on an email address.
    A sign-in whose identity is unknown, but whose address another account's
    identity already reports, is **refused** rather than merged — and a
@@ -1165,7 +1166,7 @@ none of the authorization properties, by construction rather than by defect.
      non-reusable — for Hex.pm, on it offering no rename (§7).
    - (`resolve_oauth_identity.ex`, `user_identity.ex`)
 
-15. **Editorial state binds to the database row, not a caller's snapshot.**
+16. **`P-EDIT-STATE`. Editorial state binds to the database row, not a caller's snapshot.**
    Case content may change only in `:submitted`, `:triage`, `:draft` and
    `:review`, or in `:approved` by a POC, and the freeze is a policy that reads the stored state — on the
    case and on every child row — so nothing past `:approved` changes without a
@@ -1191,7 +1192,7 @@ none of the authorization properties, by construction rather than by defect.
    - (`case.ex`, the case child resources' freeze policies, `cve_record.ex`,
      `proposal.ex`)
 
-16. **The scheduled MITRE import cannot overwrite local in-flight work.**
+17. **`P-IMPORT`. The scheduled MITRE import cannot overwrite local in-flight work.**
    The catalog sweep writes only rows that are absent locally or sit in
    `:reserved`, `:withheld` or `:published`; rows in `:draft`, `:publishing`,
    `:pending_update` or `:rejected` are never touched. The condition rides
@@ -1208,7 +1209,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high` (silent loss of accepted editorial work).
    - (`cve_record.ex`)
 
-17. **Sign-in only ever returns to a path on this site.**
+18. **`P-RETURN`. Sign-in only ever returns to a path on this site.**
    A `?return_to=` on a sign-in page is parked in the session and spent as a
    redirect once the provider hands the user back. The value is attacker-set —
    anyone can send a crafted sign-in link — so it must be an absolute path
@@ -1226,7 +1227,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Severity:* `high` (open redirect — phishing and OAuth-flow abuse).
    - (`return_path.ex`, `sign_in_path.ex`, `auth_controller.ex`)
 
-**Resource bound — the one quantified line.** Each guardrail below bounds a
+**`P-BOUNDS`. Resource bound — the one quantified line.** Each guardrail below bounds a
 *single* operation. None bounds how many operations an actor starts, which is
 disclaimed in §9. These are the current values, and they are tuning knobs: a
 report turns on a bound being *absent or ineffective*, not on its exact
@@ -1279,7 +1280,7 @@ number.
   loopback, RFC 1918, link-local, unique-local, CGNAT and other special-use
   ranges are rejected, so a case editor cannot aim egress at an internal
   service — checked when the URL is saved and again when the clone connects
-  (property 12). Beyond that the host is unrestricted on purpose, since a
+  (`P-EGRESS`). Beyond that the host is unrestricted on purpose, since a
   public self-hosted forge is a supported source: derivation will clone any
   public https host a POC/assignee names.
   Credentials in the URL (`https://user:token@host/…`) and non-standard ports
@@ -1345,7 +1346,7 @@ number.
 - **A credential on `/ws/gql` is not hidden from the edge.** The API key or
   OAuth token travels in the connect params of the websocket handshake, which
   are part of the request URL. The application log filters them
-  (property 7). The edge proxy in front of the app sees them.
+  (`P-SECRETS`). The edge proxy in front of the app sees them.
 
 **Well-known attack classes for this category, left to the caller/operator:**
 
@@ -1364,7 +1365,7 @@ number.
   - A user cannot see or withdraw a consent or a refresh token in the app.
     Only the client can revoke, at `/oauth/revoke`.
   - An access token lives 1 hour and a refresh token 30 days. The token never
-    exceeds the user's current role (property 6).
+    exceeds the user's current role (`P-OAUTH-AUD`).
 
 ---
 
@@ -1413,7 +1414,7 @@ means the **CNA operator/deployer**, and — for the last item only — anyone
 6. **Treat `repo_url` on cases as a trusted-egress control:** only assign
    supporters to cases you trust to set outbound clone targets. The app keeps
    that egress on public addresses and pins each clone to the address it
-   checked (property 12), but any *public* host is allowed by design — so
+   checked (`P-EGRESS`), but any *public* host is allowed by design — so
    restrict which ones at the network layer if that matters (§9).
 7. **Do not publish from a non-production instance** expecting a sandbox —
    the test MITRE endpoint is real staging (§9).
@@ -1470,9 +1471,9 @@ a triager who hits one of those flags sees the justification there.
 | --- | --- |
 | "Route X has no authentication check." | No route does. The router resolves an actor and stops; the policy on the first action the page runs is the check. Grepping the router for a role gate finds nothing by design (§4). |
 | "Reading resource X as an anonymous caller returns success." | For a filter-scoped resource it returns `{:ok, []}` — success with no rows, which is how an Ash filter policy denies (§4). A finding only if rows actually come back, and none do. |
-| "`authorize?: false` appears in the code." | Only under `test/` and `dev/`, which a `prod` build does not compile. App code carries none: the flag is banned by a credo check, and internal operations run as policy-named identities (property 1). |
-| "The `cvelint` call passes user input to an external program." | The binary is executed directly — no shell — with a fixed argument list, and the record reaches it on stdin rather than as an argument (property 13). |
-| "`Exgit.clone(repo_url)` is an SSRF sink." | Constrained to https and a public-resolving host, pinned at connect (property 12). The residual reach to *public* hosts is deliberate (§9) and needs POC/assignee privilege (§4). |
+| "`authorize?: false` appears in the code." | Only under `test/` and `dev/`, which a `prod` build does not compile. App code carries none: the flag is banned by a credo check, and internal operations run as policy-named identities (`P-AUTHZ`). |
+| "The `cvelint` call passes user input to an external program." | The binary is executed directly — no shell — with a fixed argument list, and the record reaches it on stdin rather than as an argument (`P-NO-SHELL`). |
+| "`Exgit.clone(repo_url)` is an SSRF sink." | Constrained to https and a public-resolving host, pinned at connect (`P-EGRESS`). The residual reach to *public* hosts is deliberate (§9) and needs POC/assignee privilege (§4). |
 | "A supporter can resolve proposals like a POC." | Accepting or declining a proposal on an assigned case is intended supporter authority; assignment is the grant (§11). |
 | "An avatar URL exposes the MD5 of a user's email." | Known and accepted (§9): the hash confirms a guessed address to someone who can already read that user's row. Reported often because the hash is recognisable. |
 | "A concurrent edit fails with a stale-record error." | The optimistic lock doing its job (§4): the row moved between read and write, the write rolled back whole, and a reload-and-retry succeeds. Not a data race — it is what prevents one. |
@@ -1529,7 +1530,7 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
 - Adding a state-machine resource or update action **outside the
   optimistic-lock pattern**, exempting one from it beyond the ones §4
   names, or **widening the import's upsert condition** —
-  each reopens the stale-write and import-overwrite classes properties 15–16
+  each reopens the stale-write and import-overwrite classes `P-EDIT-STATE` and `P-IMPORT`
   close.
 - **Adding an update to `Case`, `CveRecord` or `Proposal` that no policy
   names.** The state-machine policy grants it to everyone (§4).
@@ -1579,7 +1580,7 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
    rejects it, at save time and again when the clone connects. Resolves
    publicly → `BY-DESIGN`, any public host is allowed on purpose. A report
    that gets a clone to actually reach a private address — by rebinding or
-   otherwise — is `VALID` against property 12.
+   otherwise — is `VALID` against `P-EGRESS`.
 4. A report that an action is reachable by the wrong actor turns on **which
    policies match that action** (§4), not on the framework's default. Read
    them; a matching policy that grants what the §2 caller roles do not is
