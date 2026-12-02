@@ -29,8 +29,9 @@ SPDX-License-Identifier: Apache-2.0
   are closed citing this document, quoting the section.
 
 Parenthetical file references (e.g. `(router.ex)`) point at the code a claim
-rests on. Each §8 property has a stable ID (`P-…`). Cite the ID, since the
-numbers can change.
+rests on. Each §8 property (`P-…`), §9 disclaimer (`D-…`) and §11a known
+non-finding (`KNF-…`) has a stable ID. Cite the ID, since numbers and order
+can change.
 
 **What Varsel is.** Varsel is a Phoenix/LiveView application (Elixir, on the
 Ash framework, PostgreSQL, Oban) that manages the full lifecycle of CVE
@@ -1259,12 +1260,12 @@ number.
 
 ## 9. Security properties the project does *not* provide
 
-- **No general rate limiting at the application layer.** Search queries
+- **`D-VOLUME`. No general rate limiting at the application layer.** Search queries
   (full-text `tsquery`), read endpoints, every write other than report
   submission below a CNA role, and report submission by roled users are not
   rate-limited in-app. Volume-based DoS is out of scope outright (§3); this
   bullet records the mechanism, and §3 is the disposition.
-- **Outbound effects are not transactional.** Property 15 binds *database*
+- **`D-OUTBOUND`. Outbound effects are not transactional.** `P-EDIT-STATE` binds *database*
   writes to the row they were read from, and a failed action rolls back whole.
   Nothing rolls back an effect that already left the machine. A publish that
   reached MITRE, a mail the relay accepted, and a git fetch that already
@@ -1276,7 +1277,7 @@ number.
   accepted rather than pending. A report that a rolled-back publish still
   reached MITRE describes this, not a defect. (`cve_record.ex`,
   `mitre_cve_api.ex`)
-- **No allowlist on which public host `repo_url` may name.** `repo_url` is
+- **`D-PUBLIC-HOST`. No allowlist on which public host `repo_url` may name.** `repo_url` is
   constrained to `https://` (rejecting exgit's `file://` local-file read and
   plaintext `http://`) and to a host that resolves to a public address —
   loopback, RFC 1918, link-local, unique-local, CGNAT and other special-use
@@ -1288,12 +1289,12 @@ number.
   Credentials in the URL (`https://user:token@host/…`) and non-standard ports
   are likewise accepted; the check is on the scheme and the resolved address,
   not the rest of the URL.
-- **Stored content is not sanitized at rest.** Property 9 sanitizes at each
+- **`D-AT-REST`. Stored content is not sanitized at rest.** `P-RENDER` sanitizes at each
   render sink, not on the way into the database. A consumer reading case
   markdown or `supportingMedia` HTML from the JSON API gets the author's
   original, and owns its own escaping (§10). Varsel's own pages are covered;
   a downstream renderer is not.
-- **A user's identity is not treated as secret from other users.** Whoever can
+- **`D-AVATAR`. A user's identity is not treated as secret from other users.** Whoever can
   read a user row sees the display identity — name, provider usernames,
   avatar. Only the address, the linked-provider addresses and the role are
   POC-or-self. One consequence is deliberate rather than overlooked: an
@@ -1304,7 +1305,7 @@ number.
   the same cases. Serving the picture through the app would only move the
   hash into a redirect, and proxying it would put a fetch to a third party on
   every avatar — neither is worth it for that.
-- **Nothing bounds how much outbound traffic a caller can drive.**
+- **`D-TRAFFIC`. Nothing bounds how much outbound traffic a caller can drive.**
   The validation actions reach hex.pm, derivation reaches a case's
   `repo_url`, and an anonymous authorization request reaches its CIMD
   `client_id` URL; none is rate-limited in-app, so Varsel can be used to push
@@ -1312,31 +1313,31 @@ number.
   not how many are made. Worth stating separately from §3 because the load
   lands on someone else: a third party seeing traffic from Varsel is reporting
   something real, even though the disposition here is the same.
-- **Nothing bounds how many rows a caller can create.** API keys and sessions
+- **`D-ROWS`. Nothing bounds how many rows a caller can create.** API keys and sessions
   have no per-user cap, and an anonymous caller creates OAuth client rows
   through registration; the §8 caps bound the *size* of what is stored, never
   the count (§3).
-- **`cna_override` is an intentional escape hatch, not a validated surface.**
+- **`D-OVERRIDE`. `cna_override` is an intentional escape hatch, not a validated surface.**
   A POC can override any rendered CNA field via a merge patch; correctness of
   the result is the POC's responsibility.
 
 **False friends — features that look like a security boundary but are not:**
 
-- **MITRE's staging endpoint (`cveawg-test`) is not a sandbox.** It is a
+- **`D-STAGING`. MITRE's staging endpoint (`cveawg-test`) is not a sandbox.** It is a
   shared, real remote system; a publish against it mutates a real record.
   The pipeline has no in-app dry-run, so no configured endpoint is a safe
   rehearsal target. (`mitre_cve_api.ex`)
-- **`TEST_DEPLOYMENT`'s `robots.txt`/noindex is an indexing hint, not access
+- **`D-ROBOTS`. `TEST_DEPLOYMENT`'s `robots.txt`/noindex is an indexing hint, not access
   control.** It does not restrict who can read the instance — only whether
   crawlers should index it.
-- **CORP being *dropped* on the JSON/feed endpoints is intentional openness,
+- **`D-CORP`. CORP being *dropped* on the JSON/feed endpoints is intentional openness,
   not a missing header.** Those responses are public data meant to be fetched
   cross-origin. (`public_resource.ex`)
-- **`/ws/gql` authenticating a connection is not the router doing it.** The
+- **`D-WS-LOGIN`. `/ws/gql` authenticating a connection is not the router doing it.** The
   socket enforces the login requirement in its own `connect/3`, not through
   the `:graphql` pipeline, which cannot run there (§4). A change to that
   pipeline does not change the socket.
-- **The account-link confirmation is the provider's consent screen, not
+- **`D-LINK`. The account-link confirmation is the provider's consent screen, not
   ours.** Starting a link redirects straight to the provider; there is no
   in-app confirmation step, and the existing session is not re-authenticated
   before a new sign-in path is added to the account. The marker naming the
@@ -1345,7 +1346,7 @@ number.
   to the same account. It names the account by id, so it also works after the
   session that set it has expired or been revoked. It is cleared on both
   success and failure.
-- **A credential on `/ws/gql` is not hidden from the edge.** The API key or
+- **`D-HANDSHAKE`. A credential on `/ws/gql` is not hidden from the edge.** The API key or
   OAuth token travels in the connect params of the websocket handshake, which
   are part of the request URL. The application log filters them
   (`P-SECRETS`). The edge proxy in front of the app sees them.
@@ -1354,7 +1355,7 @@ number.
 
 - **DoS by request volume / large payloads** — out of scope (§3); defended at
   the platform edge, not here.
-- **OAuth 2.1 / DCR / CIMD abuse** (open client registration, by dynamic
+- **`D-OAUTH`. OAuth 2.1 / DCR / CIMD abuse** (open client registration, by dynamic
   registration or by a metadata-document URL) — a Byzantine client can
   register; scope + role enforcement bound what it can do, but registration
   itself is open by design to support AI/MCP client integration
@@ -1469,18 +1470,18 @@ Sobelow/credo suppressions are each documented at the suppression site —
 inline `sobelow_skip` with a reason, plus `.sobelow-skips`/`.sobelow-conf` — so
 a triager who hits one of those flags sees the justification there.
 
-| Reported as | Why it is not a finding |
-| --- | --- |
-| "Route X has no authentication check." | No route does. The router resolves an actor and stops; the policy on the first action the page runs is the check. Grepping the router for a role gate finds nothing by design (§4). |
-| "Reading resource X as an anonymous caller returns success." | For a filter-scoped resource it returns `{:ok, []}` — success with no rows, which is how an Ash filter policy denies (§4). A finding only if rows actually come back, and none do. |
-| "`authorize?: false` appears in the code." | Only under `test/` and `dev/`, which a `prod` build does not compile. App code carries none: the flag is banned by a credo check, and internal operations run as policy-named identities (`P-AUTHZ`). |
-| "The `cvelint` call passes user input to an external program." | The binary is executed directly — no shell — with a fixed argument list, and the record reaches it on stdin rather than as an argument (`P-NO-SHELL`). |
-| "`Exgit.clone(repo_url)` is an SSRF sink." | Constrained to https and a public-resolving host, pinned at connect (`P-EGRESS`). The residual reach to *public* hosts is deliberate (§9) and needs POC/assignee privilege (§4). |
-| "A supporter can resolve proposals like a POC." | Accepting or declining a proposal on an assigned case is intended supporter authority; assignment is the grant (§11). |
-| "An avatar URL exposes the MD5 of a user's email." | Known and accepted (§9): the hash confirms a guessed address to someone who can already read that user's row. Reported often because the hash is recognisable. |
-| "A concurrent edit fails with a stale-record error." | The optimistic lock doing its job (§4): the row moved between read and write, the write rolled back whole, and a reload-and-retry succeeds. Not a data race — it is what prevents one. |
-| "The manual-request token lets its holder act as the POC." | It authorizes the two steps of one request: read that request's body, and post one answer that is recorded only if it names the request's repository and advisory. The recording runs actions that still demand the POC role and revokes the token. It is an AshAuthentication token of purpose `github_manual`, which the library refuses as a bearer credential, so it cannot stand in for a session and reaches no other action (§4). |
-| "Markdown from the JSON API is not escaped." | Sanitization runs at each render sink, not at rest (§9). Escaping is the consumer's obligation (§10). |
+| ID | Reported as | Why it is not a finding |
+| --- | --- | --- |
+| `KNF-ROUTER` | "Route X has no authentication check." | No route does. The router resolves an actor and stops; the policy on the first action the page runs is the check. Grepping the router for a role gate finds nothing by design (§4). |
+| `KNF-EMPTY` | "Reading resource X as an anonymous caller returns success." | For a filter-scoped resource it returns `{:ok, []}` — success with no rows, which is how an Ash filter policy denies (§4). A finding only if rows actually come back, and none do. |
+| `KNF-AUTHORIZE-FALSE` | "`authorize?: false` appears in the code." | Only under `test/` and `dev/`, which a `prod` build does not compile. App code carries none: the flag is banned by a credo check, and internal operations run as policy-named identities (`P-AUTHZ`). |
+| `KNF-CVELINT` | "The `cvelint` call passes user input to an external program." | The binary is executed directly — no shell — with a fixed argument list, and the record reaches it on stdin rather than as an argument (`P-NO-SHELL`). |
+| `KNF-SSRF` | "`Exgit.clone(repo_url)` is an SSRF sink." | Constrained to https and a public-resolving host, pinned at connect (`P-EGRESS`). The residual reach to *public* hosts is deliberate (§9) and needs POC/assignee privilege (§4). |
+| `KNF-RESOLVE` | "A supporter can resolve proposals like a POC." | Accepting or declining a proposal on an assigned case is intended supporter authority; assignment is the grant (§11). |
+| `KNF-AVATAR` | "An avatar URL exposes the MD5 of a user's email." | Known and accepted (§9): the hash confirms a guessed address to someone who can already read that user's row. Reported often because the hash is recognisable. |
+| `KNF-STALE` | "A concurrent edit fails with a stale-record error." | The optimistic lock doing its job (§4): the row moved between read and write, the write rolled back whole, and a reload-and-retry succeeds. Not a data race — it is what prevents one. |
+| `KNF-MANUAL-TOKEN` | "The manual-request token lets its holder act as the POC." | It authorizes the two steps of one request: read that request's body, and post one answer that is recorded only if it names the request's repository and advisory. The recording runs actions that still demand the POC role and revokes the token. It is an AshAuthentication token of purpose `github_manual`, which the library refuses as a bearer credential, so it cannot stand in for a session and reaches no other action (§4). |
+| `KNF-API-MARKDOWN` | "Markdown from the JSON API is not escaped." | Sanitization runs at each render sink, not at rest (§9). Escaping is the consumer's obligation (§10). |
 
 **An entry here describes an outcome, not a promise to disregard the
 evidence.** Each says what the code does and why the flag is expected. A
