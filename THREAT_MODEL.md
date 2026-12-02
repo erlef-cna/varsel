@@ -520,7 +520,9 @@ claims:
   endpoint (`MITRE_CVE_API_BASE_URL`, and `HEX_BASE_URL` for hex.pm); no actor
   picks where these requests go.
   A finding premised on an *actor controlling those URLs* is out of model.
-- **CVE lifecycle writes** — POC-only. Not reachable below POC.
+- **CVE lifecycle writes** — POC-only. The one step reachable below POC is
+  the assignment of the next free CVE ID, which a supporter triggers on an
+  assigned case through `Case.assign_cve_id` (§2).
 - **A visible button is not a reachable action.** The console decides what to
   draw by asking the same policies that authorize the request, so the two
   agree by construction rather than by upkeep. A
@@ -776,6 +778,7 @@ class: its author is whoever may comment there.
 | Case markdown → on-site HTML (`Markdown.to_display_html`, and `to_comment_html` for a comment) | Browser HTML | **Yes** — rendered `unsafe: true` then run through the `sanitize` (ammonia) allow-list, so scripts/handlers/dangerous URLs are stripped while safe author HTML survives. An author's `style` does not survive, and a `class` survives only where the app's own renderer emits it on that tag: the highlighter's classes, and the mention chip in a comment. A comment's mention chips are built, name escaped, before that pass (`markdown.ex`) | — (sanitized) |
 | Case markdown → `supportingMedia` text/html in published CVE (`Markdown.to_html`) | MITRE + downstream CVE consumers | Yes — same sanitized Comrak output | — |
 | CVE record prose → on-site HTML (`cve_view.ex` `prose/1`) | Browser HTML | **Yes** — `markdown/1` sanitizes its output; a `supportingMedia` HTML value (may be MITRE-imported) is run through `MDExNative.Ammonia.safe_html/1` before render (`cve_view.ex`) | — (sanitized) |
+| Code blocks: report payloads, proposal values and rendered CVE JSON (`code_block/1`) | Browser HTML | **Yes** — the highlighter (`lumis`) escapes its input. This output goes to `raw/1` without the ammonia pass (`core_components.ex`) | — |
 | An upstream CNA's title and summary → the CVE page (`upstream_cve_notice/1`) | Browser HTML | **Yes** — HEEx text interpolation, so markup renders inert; no `raw/1` (`cve_view.ex`) | — |
 | CVE record text, our container's and an upstream CNA's title and summary → the page's schema.org JSON-LD (`StructuredData`) | A `<script type="application/ld+json">` in the page head, read by search engines | **Yes** — JSON-encoded, then `Phoenix.HTML.json_escape/1` writes `<`, `>` and `&` as JSON escapes, so no value can end the element. The type is a data block, which browsers do not execute (`structured_data.ex`) | — |
 | CVE JSON / OSV JSON | Machine consumers, cross-origin | N/A (data) — CORP dropped deliberately for these (`public_resource.ex`) | — |
@@ -790,7 +793,9 @@ class: its author is whoever may comment there.
 | The `gh` command of a manual GitHub request (`gh_command/3`), and its request body (`/api/github/manual/:id/request`) | A POC's shell, then GitHub as the POC's own GitHub account | **Yes** — the command interpolates only the configured endpoint URL, the request's UUID, a JWT of URL-safe Base64 segments, an API path whose owner and repository are refused unless they match GitHub's name characters and whose GHSA id is refused unless it parses as one, and, to add a collaborator, a login refused unless it matches GitHub's login characters (`build_request.ex`, `advisory_components.ex`). The body is the one the automatic push or report builds (`export.ex`, `report_to_github.ex`), or, to add a collaborator, GitHub's own collaborator list with that login added | — |
 
 Every markdown/HTML render sink sanitizes (ammonia allow-list) before `raw/1`,
-so injected script/handlers are stripped at the source. The app-wide
+so injected script/handlers are stripped at the source. `code_block/1` is the
+one `raw/1` sink outside that pass, and it rests on the highlighter's
+escaping. The app-wide
 **strict CSP** (`default-src 'none'`, `script-src 'self'` with per-request
 nonce, **no `unsafe-inline`/`unsafe-eval`**) is a second, independent layer:
 even a sanitizer bypass would need an inline `<script>`/event handler the
@@ -1241,6 +1246,19 @@ none of the authorization properties, by construction rather than by defect.
    - *Tier:* `security-critical` (open redirect — phishing and OAuth-flow abuse).
    - (`return_path.ex`, `sign_in_path.ex`, `auth_controller.ex`)
 
+19. **`P-MAIL`. Email carries no case content, and a notification goes only to an attested address.**
+   A notification email holds the event kind and a link to the authenticated
+   console. An invite email holds the invited handle and a sign-in link. A
+   user's notification address is one that a linked identity reports. An
+   identity change that leaves it unattested moves it to an address a
+   remaining identity reports, or clears it (§7).
+   - *Violation symptom:* an email contains case or report content, or a
+     notification goes to an address that no linked identity of the account
+     reports.
+   - *Tier:* `security-critical` (disclosure of embargoed content, or mail to
+     a stranger).
+   - (`emails.ex`, `reconcile_user_notification_email.ex`)
+
 **`P-BOUNDS`. Resource bound — the one quantified line.** Each guardrail below bounds a
 *single* operation. None bounds how many operations an actor starts, which is
 disclaimed in §9. These are the current values, and they are tuning knobs: a
@@ -1508,6 +1526,7 @@ a triager who hits one of those flags sees the justification there.
 | `KNF-AVATAR` | "An avatar URL exposes the MD5 of a user's email." | Known and accepted (§9): the hash confirms a guessed address to someone who can already read that user's row. Reported often because the hash is recognisable. |
 | `KNF-STALE` | "A concurrent edit fails with a stale-record error." | The optimistic lock doing its job (§4): the row moved between read and write, the write rolled back whole, and a reload-and-retry succeeds. Not a data race — it is what prevents one. |
 | `KNF-MANUAL-TOKEN` | "The manual-request token lets its holder act as the POC." | It authorizes the two steps of one request: read that request's body, and post one answer that is recorded only if it names the request's repository and advisory. The recording runs actions that still demand the POC role and revokes the token. It is an AshAuthentication token of purpose `github_manual`, which the library refuses as a bearer credential, so it cannot stand in for a session and reaches no other action (§4). |
+| `KNF-HIGHLIGHT` | "`code_block/1` passes highlighter output to `raw/1` without the sanitizer." | The highlighter escapes its input, so a payload renders as inert text (§6a, `P-RENDER`). |
 | `KNF-API-MARKDOWN` | "Markdown from the JSON API is not escaped." | Sanitization runs at each render sink, not at rest (§9). Escaping is the consumer's obligation (§10). |
 
 **An entry here describes an outcome, not a promise to disregard the
