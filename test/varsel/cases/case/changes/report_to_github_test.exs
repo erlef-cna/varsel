@@ -92,6 +92,25 @@ defmodule Varsel.Cases.Case.Changes.ReportToGitHubTest do
     assert Cases.get_case!(case_record.id, actor: poc, load: @loads).github_advisory_link == nil
   end
 
+  test "a dot segment as the repository is refused before GitHub is contacted", %{
+    poc: poc,
+    case: case_record
+  } do
+    GitHubApp.seed_installation(%{id: 8, account: "acme", repository_selection: :all},
+      token: "ghs_acme"
+    )
+
+    GitHubApp.seed_user_installations(poc, [8])
+    stub_github_unreachable()
+
+    for repo <- ["..", "."] do
+      assert {:error, _error} =
+               Cases.report_case_to_github(case_record, %{@report | repo: repo}, actor: poc)
+    end
+
+    assert_unlinked(case_record, poc)
+  end
+
   test "sends the case and the written description as the caller, then records the advisory", %{
     poc: poc,
     case: case_record

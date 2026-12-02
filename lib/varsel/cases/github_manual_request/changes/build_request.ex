@@ -22,8 +22,8 @@ defmodule Varsel.Cases.GitHubManualRequest.Changes.BuildRequest do
   alias Varsel.Cases.Case.Changes.ReportToGitHub
   alias Varsel.Cases.GitHubAdvisory.Export
   alias Varsel.GitHub.Advisories
+  alias Varsel.GitHub.Client
 
-  @name ~r/\A[A-Za-z0-9_.-]+\z/
   @login ~r/\A[A-Za-z0-9-]{1,39}\z/
 
   @impl Ash.Resource.Change
@@ -175,14 +175,10 @@ defmodule Varsel.Cases.GitHubManualRequest.Changes.BuildRequest do
   end
 
   defp names(owner, repo, ghsa_id, field) do
-    if name?(owner) and name?(repo) and ghsa_id?(ghsa_id),
+    if Client.name?(owner) and Client.name?(repo) and ghsa_id?(ghsa_id),
       do: :ok,
       else: {:error, field: field, message: "names no repository GitHub could have"}
   end
-
-  defp name?(name) when name in [".", ".."], do: false
-  defp name?(name) when is_binary(name), do: Regex.match?(@name, name)
-  defp name?(_name), do: false
 
   defp ghsa_id?(nil), do: true
   defp ghsa_id?(ghsa_id), do: match?({:ok, %{ghsa_id: ^ghsa_id}}, Advisories.parse(ghsa_id))
