@@ -4258,5 +4258,44 @@ defmodule VarselWeb.CaseLiveTest do
       assert render(lv) =~ "Rechecking every published case."
       assert Ash.get!(Case, drifted.id, authorize?: false).drift_checked_at == nil
     end
+
+    test "rechecks one published case from its row", %{conn: conn, poc: poc} do
+      blocked = drifted_case("Blocked record", :blocked)
+      other = drifted_case("Other record", :drifted)
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases?face=archive&scope=drifted")
+      lv |> element("#recheck-drift-#{blocked.id}") |> render_click()
+
+      assert render(lv) =~ "Rechecking Blocked record."
+      assert Ash.get!(Case, blocked.id, authorize?: false).drift_checked_at == nil
+      assert Ash.get!(Case, other.id, authorize?: false).drift_checked_at
+    end
+
+    test "rechecks a published case from its actions menu", %{conn: conn, poc: poc} do
+      blocked = drifted_case("Blocked record", :blocked)
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{blocked.id}")
+      lv |> element("#recheck-case-drift") |> render_click()
+
+      assert render(lv) =~ "Drift recheck queued."
+      assert Ash.get!(Case, blocked.id, authorize?: false).drift_checked_at == nil
+    end
+
+    test "offers no recheck in the actions menu of an unpublished case", %{conn: conn, poc: poc} do
+      case_record = Fixtures.open_case(poc, %{title: "Still a draft"})
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+
+      refute has_element?(lv, "#recheck-case-drift")
+    end
+
+    test "offers no recheck in the actions menu below POC", %{conn: conn, supporter: supporter} do
+      blocked = drifted_case("Blocked record", :blocked)
+      Cases.assign_case_user!(%{case_id: blocked.id, user_id: supporter.id}, authorize?: false)
+
+      {:ok, lv, _html} = conn |> log_in(supporter) |> live(~p"/cases/#{blocked.id}")
+
+      refute has_element?(lv, "#recheck-case-drift")
+    end
   end
 end

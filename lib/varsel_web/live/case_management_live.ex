@@ -539,6 +539,22 @@ defmodule VarselWeb.CaseManagementLive do
     {:noreply, socket}
   end
 
+  def handle_event("recheck_case_drift", %{"row_id" => row_id}, socket) do
+    actor = socket.assigns.current_user
+
+    socket =
+      with %Case{} = case_record <-
+             Enum.find(socket.assigns.archive_cases.results, &(&1.id == row_id)),
+           {:ok, _case_record} <- Cases.recheck_case_drift(case_record, actor: actor) do
+        put_flash(socket, :info, "Rechecking #{case_record.cve_id || case_record.title}.")
+      else
+        nil -> socket
+        {:error, error} -> put_flash(socket, :error, Exception.message(error))
+      end
+
+    {:noreply, socket}
+  end
+
   def handle_event("paginate", %{"page" => target}, socket) do
     {:noreply, change_page(socket, :archive_cases, target)}
   end
@@ -858,6 +874,7 @@ defmodule VarselWeb.CaseManagementLive do
           drifted_count={@archive_drifted_count}
           drift_visible?={@drift_visible?}
           can_recheck?={Cases.can_recheck_published_case_drift?(@current_user)}
+          current_user={@current_user}
           archive_count={@archive_count}
           archive_match_count={@archive_match_count}
           view={@view}
@@ -1232,6 +1249,7 @@ defmodule VarselWeb.CaseManagementLive do
   attr :drifted_count, :integer, default: nil
   attr :drift_visible?, :boolean, required: true
   attr :can_recheck?, :boolean, required: true
+  attr :current_user, :any, required: true
   attr :archive_count, :integer, required: true
   attr :archive_match_count, :integer, required: true
   attr :view, :map, required: true
@@ -1333,7 +1351,11 @@ defmodule VarselWeb.CaseManagementLive do
                 />
               </td>
               <td>
-                <.archive_state_cell case_record={case_record} scope={@scope} />
+                <.archive_state_cell
+                  case_record={case_record}
+                  scope={@scope}
+                  current_user={@current_user}
+                />
               </td>
               <td class="font-mono text-xs whitespace-nowrap text-base-content/60">
                 {if case_record.state != :published,
@@ -1379,6 +1401,13 @@ defmodule VarselWeb.CaseManagementLive do
               <% end %>
             </div>
           </.link>
+          <.recheck_case_button
+            :if={@scope == "drifted"}
+            case_record={case_record}
+            current_user={@current_user}
+            dom_id={"recheck-drift-mobile-#{case_record.id}"}
+            class="mt-1.5"
+          />
         </div>
       </div>
 
@@ -1397,12 +1426,20 @@ defmodule VarselWeb.CaseManagementLive do
 
   attr :case_record, :any, required: true
   attr :scope, :string, required: true
+  attr :current_user, :any, required: true
 
   defp archive_state_cell(%{scope: "drifted"} = assigns) do
     ~H"""
-    <span class={["whitespace-nowrap text-sm", drift_ink(@case_record.record_drift)]}>
-      ● {drift_label(@case_record.record_drift)}
-    </span>
+    <div class="flex items-center gap-2">
+      <span class={["whitespace-nowrap text-sm", drift_ink(@case_record.record_drift)]}>
+        ● {drift_label(@case_record.record_drift)}
+      </span>
+      <.recheck_case_button
+        case_record={@case_record}
+        current_user={@current_user}
+        dom_id={"recheck-drift-#{@case_record.id}"}
+      />
+    </div>
     """
   end
 
@@ -1420,6 +1457,26 @@ defmodule VarselWeb.CaseManagementLive do
     >
       ● {Phoenix.Naming.humanize(@case_record.state)} · {format_short_date(@case_record.updated_at)}
     </span>
+    """
+  end
+
+  attr :case_record, :any, required: true
+  attr :current_user, :any, required: true
+  attr :dom_id, :string, required: true
+  attr :class, :any, default: nil
+
+  defp recheck_case_button(assigns) do
+    ~H"""
+    <button
+      :if={Cases.can_recheck_case_drift?(@current_user, @case_record, validate?: true)}
+      id={@dom_id}
+      type="button"
+      phx-click="recheck_case_drift"
+      phx-value-row_id={@case_record.id}
+      class={["btn btn-xs btn-eef-quiet", @class]}
+    >
+      Recheck
+    </button>
     """
   end
 

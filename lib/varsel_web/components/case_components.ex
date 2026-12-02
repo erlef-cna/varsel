@@ -159,14 +159,13 @@ defmodule VarselWeb.CaseComponents do
   end
 
   @inline_actions ~w(accept triage withdraw assign_cve_id request_review request_changes approve publish reopen)a
-  @menu_actions ~w(split merge reject close)a
+  @menu_actions ~w(recheck_drift split merge reject close)a
 
   @doc """
   Renders the lifecycle actions offered on a case, in a fixed order.
 
-  The actions that move the case along sit in the bar. Splitting, merging,
-  rejecting and closing sit under the `⋯` menu, and each opens a modal. The
-  caller decides which actions the actor may take.
+  The actions that move the case along sit in the bar. The rest sit under
+  the `⋯` menu. The caller decides which actions the actor may take.
   """
   attr :actions, :list,
     required: true,
@@ -194,6 +193,16 @@ defmodule VarselWeb.CaseComponents do
         >
           <li :for={action <- @menu}>
             <button
+              :if={action == :recheck_drift}
+              id="recheck-case-drift"
+              type="button"
+              phx-click="lifecycle"
+              phx-value-action={action}
+            >
+              {menu_label(action)}
+            </button>
+            <button
+              :if={action != :recheck_drift}
               type="button"
               phx-click="open_lifecycle_modal"
               phx-value-modal={action}
@@ -256,6 +265,7 @@ defmodule VarselWeb.CaseComponents do
   defp action_label(:approve), do: "Approve"
   defp action_label(:reopen), do: "Reopen"
 
+  defp menu_label(:recheck_drift), do: "Recheck drift"
   defp menu_label(:split), do: "Split off a finding…"
   defp menu_label(:merge), do: "Merge into another case…"
   defp menu_label(:reject), do: "Reject case…"
