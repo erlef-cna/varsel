@@ -316,7 +316,11 @@ defmodule Varsel.Cases.Case do
     only_when_changed? true
     store_action_name? true
     belongs_to_actor :user, Varsel.Accounts.User, domain: Varsel.Accounts
-    version_extensions extensions: [Varsel.Accounts.VersionActorReference]
+
+    version_extensions extensions: [
+                         Varsel.Accounts.VersionActorReference,
+                         Varsel.AuditTrail.VersionRetention
+                       ]
   end
 
   rate_limit do

@@ -260,7 +260,8 @@ config :varsel,
     Varsel.Accounts,
     Varsel.GitHub,
     Varsel.Notifications,
-    Varsel.Predisclosure
+    Varsel.Predisclosure,
+    Varsel.AuditTrail
   ]
 
 import_config "#{config_env()}.exs"

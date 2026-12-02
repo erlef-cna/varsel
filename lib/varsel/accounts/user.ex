@@ -170,7 +170,11 @@ defmodule Varsel.Accounts.User do
     # The id stays on the version either way, which is what the trail needs.
     reference_source? false
     belongs_to_actor :user, __MODULE__, domain: Varsel.Accounts
-    version_extensions extensions: [Varsel.Accounts.VersionActorReference]
+
+    version_extensions extensions: [
+                         Varsel.Accounts.VersionActorReference,
+                         Varsel.AuditTrail.VersionRetention
+                       ]
   end
 
   oban do

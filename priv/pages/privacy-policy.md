@@ -153,9 +153,9 @@ has entered into them with us, and they extend to the sub-processors it uses.
 - **Anything the law requires us to keep:** for as long as it requires.
 
 **Changes are recorded separately.** Every change to a record is written to an
-append-only audit trail, so we can reconstruct who changed what during a
-coordination. Entries outlive the records they describe, and they name the
-account that made each change.
+audit trail, so we can reconstruct who changed what during a coordination. An
+entry is deleted one month after it is written. Until then it outlives the
+record it describes, and it names the account that made the change.
 
 **Email addresses are deliberately kept out of that trail**, as are access
 tokens. What it holds is the same names and provider usernames your
@@ -171,9 +171,10 @@ API keys, your case assignments and your reactions to comments immediately.
 
 What you *wrote* stays, and loses its author. A discussion does not stop being a
 discussion because one participant leaves, and a published CVE record cannot be
-unpublished. The audit trail described above also keeps its entries, including
-the name and the account id that made each change. This is the limit of what
-deleting an account can do, and it is worth knowing before you write.
+unpublished. The audit trail described above also keeps its entries for their
+one month, including the name and the account id that made each change. This is
+the limit of what deleting an account can do, and it is worth knowing before you
+write.
 
 You can also ask us to give you a copy of your data, correct it, restrict or
 object to how we use it, or delete it, subject to any legal obligation to keep
@@ -228,4 +229,4 @@ when. Every previous version is in
 [the page's history](https://github.com/erlef-cna/varsel/commits/main/priv/pages/privacy-policy.md),
 along with what changed and when.
 
-This policy is effective as of 2026-10-03.
+This policy is effective as of 2026-12-02.
