@@ -210,6 +210,13 @@ came through some code", not "this caller may do this". A stamp narrows an
 actor rule to one code path; it never replaces one. Authorize on the actor
 and the row.
 
+A `signal_in` check is the exception. A listener runs as the actor of the
+action that emitted the signal, and that actor can be absent (a sign-in) or
+without rights on the listener's rows (a reporter who withdraws a case).
+`signal_in` alone is enough when the emitting row determines the rows the
+listener acts on. When a caller argument picks the row, as `into_case_id`
+does for `:absorb_merged`, add an actor rule on that row.
+
 **Inspecting policies.** To see what a resource actually decides, rather than
 guessing:
 
