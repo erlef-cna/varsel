@@ -92,26 +92,31 @@ the platform edge, not in the app.
 - **Authenticated user (no role / `nil`)** — a logged-in user with no CNA
   role, which is what every new sign-in starts as. Rights: submit a
   vulnerability report, which opens a case they are assigned to, read their
-  own reports, and withdraw that case until a POC accepts it; manage their own
+  own reports, and withdraw a case that cites a report of theirs until a POC
+  accepts it; manage their own
   API keys and sessions, set a notification address one of their own linked
   providers reported, and run the CVE **validation** actions (§6). On `Case`
-  they see nothing until a POC assigns them to one, or puts it on a
+  they see nothing until someone assigns them to one, or a POC puts it on a
   pre-disclosure list they subscribe to. Either grants read, propose, comment
   and react to comments on **that case only** — never a direct write, never
-  resolving a proposal, never a lifecycle action.
+  resolving a proposal, never a lifecycle action. One exception: an assigned
+  user may read the case's linked GitHub advisory again, which writes the
+  stored copy (`GitHubAdvisoryLink.refresh`).
 - **Supporter** — a CNA collaborator. Opens cases, and on the cases they are
-  assigned to edits content, resolves proposals, reopens, and takes the next
-  free CVE ID. On an assigned case not accepted yet, takes the triage
-  decisions: accept, reject, split, and merge into another case they
-  are assigned to. Cannot approve or publish, cannot name which CVE ID they take,
-  and cannot assign anyone (themselves included) to a case. A case they see
+  assigned to edits content, resolves proposals, requests review, reopens,
+  takes the next free CVE ID, splits the case, and adds people to it
+  (`Case.grant_access`, invites). On an assigned case not accepted yet, takes
+  the triage decisions: accept, reject, and merge into another case they are
+  assigned to. Cannot approve or publish, cannot name which CVE ID they take,
+  and cannot assign themselves to a case. A case they see
   only through a pre-disclosure list gives them a role-less user's access.
 - **POC (point of contact)** — privileged CNA operator. Full lifecycle
   authority, including publishing to MITRE, assigning roles, and granting
   case access.
 
 Below POC the role says *what kind* of act someone may perform and the
-assignment says *which case* — only a POC creates an assignment. A
+assignment says *which case*. A POC assigns anyone to any case. An assigned
+supporter adds people to that case only. A
 pre-disclosure list also says which case, for reading, commenting and
 proposing only. Only a POC creates a list, subscribes users to it, puts a case
 on it, and sees any of these. A subscriber sees the cases, not the list. A
@@ -749,7 +754,8 @@ prioritization of a dependency bump; it does not change the disposition.
   and on assigned cases edit content — including setting `repo_url` to drive
   server-side git egress (§4) — resolve proposals, reopen, and take a CVE ID.
   Assumed to try: reaching cases they are *not* assigned to, self-promotion,
-  self-assignment (blocked — `CaseAssignment` create is POC-only), taking a
+  self-assignment (blocked — a supporter adds people only to a case they are
+  already assigned to), taking a
   named or withheld CVE ID rather than the next free one, and abusing
   `repo_url` for SSRF-style egress. **In scope** as a distinct actor.
 - **Malicious / compromised assigned collaborator.** An authenticated user
@@ -901,9 +907,10 @@ none of the authorization properties, by construction rather than by defect.
    *Editing* it requires POC or a supporter who is assigned — a user with no
    role, and anyone who sees the case only through a list, may propose,
    comment and react but never write directly, and never resolve a proposal.
-   Nobody below POC can create an assignment, a list or a subscription, put
-   a case on a list, or write a selector list's patterns, so no one grants
-   themselves any of these rights.
+   Only a POC creates a list or a subscription, puts a case on a list, or
+   writes a selector list's patterns. Only a POC or a supporter assigned to
+   the case adds a person to it. So no one grants themselves any of these
+   rights.
    - *Violation symptom:* a supporter reads or edits a case they are neither
      assigned to nor subscribed to through a list; a role-less user or a list
      subscriber edits a case, accepts a proposal, or gains access to a case
@@ -1360,8 +1367,8 @@ means the **CNA operator/deployer**, and — for the last item only — anyone
   `ValidCveRecord`/cvelint/schema validation that still runs on
   `request_publish`.
 - **Treating a supporter as low-trust.** A supporter assigned to a case can
-  read embargoed advisory content and drive git egress; assignment is a
-  meaningful grant, not a read-only role.
+  read embargoed advisory content, add people to the case and drive git
+  egress; assignment is a meaningful grant, not a read-only role.
 
 ### 11a. Known non-findings (recurring false positives)
 
