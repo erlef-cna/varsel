@@ -150,6 +150,24 @@ defmodule VarselWeb.CveViewTest do
       refute render(entry([media])) =~ "onerror"
     end
 
+    test "drops the classes and styles an author put on html, markdown and plain prose" do
+      overlay =
+        ~S|<div class="fixed inset-0 z-50" style="top:0">overlay <span class="fixed" style="top:0">s</span></div>|
+
+      for prose <- [
+            entry([%{"type" => "text/html", "value" => overlay}]),
+            entry([%{"type" => "text/markdown", "value" => overlay}]),
+            entry([%{"type" => "text/plain", "value" => overlay}]),
+            [%{"lang" => "en", "value" => overlay}]
+          ] do
+        nodes = prose |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("div, span")
+
+        assert LazyHTML.text(nodes) =~ "overlay"
+        assert LazyHTML.attribute(nodes, "style") == []
+        assert Enum.reject(LazyHTML.attribute(nodes, "class"), &(&1 == "")) == []
+      end
+    end
+
     test "highlights fenced code blocks in markdown media, with a copy button app.js binds" do
       media = %{"type" => "text/markdown", "value" => "```elixir\ndef f, do: 1\n```"}
 
