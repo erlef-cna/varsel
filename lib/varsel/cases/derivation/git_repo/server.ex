@@ -16,6 +16,10 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
   answers the callers already queued and stops at the first idle moment —
   errors are never held for the TTL.
 
+  The process is bounded in time and memory. A clone, refresh or refetch that
+  runs past the work timeout, or a heap that outgrows the limit, kills the
+  server, and nothing restarts it.
+
   `:refresh` brings the graph up to date in place with an incremental fetch
   (new refs and commits only, see `refresh_graph/1`) and drops the memoized
   answers; if the incremental path fails, the server stops instead — the
@@ -50,6 +54,28 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
   # via config so tests can drive the cap without a huge fixture.
   @default_max_commits 250_000
 
+  # The walk cap counts commits only after the fetch is in memory, and the
+  # host decides how much it sends and how slowly. Two bounds therefore sit on
+  # the process itself. A clone, refresh or refetch that runs longer than the
+  # work timeout gets the server killed: a server blocked in a fetch cannot
+  # handle a message, so the timer kills it from outside. A server whose heap
+  # outgrows the limit is killed by the runtime, and the limit counts the
+  # off-heap binaries that hold the fetched pack. The server is `:temporary`,
+  # so nothing restarts it into the same fetch. OTP builds in under a minute
+  # and counts about 185 MiB against the limit: 111 MiB of heap and the
+  # rest in binaries. A major collection holds the old heap and the new one
+  # together, so the node can spend the heap part twice before the limit
+  # kills the server. Both are overridable via config, like the cap
+  # above.
+  @default_work_timeout to_timeout(minute: 5)
+  @default_max_heap_bytes 512 * 1024 * 1024
+
+  @doc "How long one clone, refresh or refetch may run before the server is killed."
+  @spec work_timeout() :: non_neg_integer()
+  def work_timeout, do: Application.get_env(:varsel, :git_work_timeout, @default_work_timeout)
+
+  defp max_heap_bytes, do: Application.get_env(:varsel, :git_max_heap_bytes, @default_max_heap_bytes)
+
   defmodule Graph do
     @moduledoc false
     # `repo`/`remote`/`tips`/`seen` exist for incremental refresh: the
@@ -69,12 +95,19 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
     # The clone must not run here: DynamicSupervisor.start_child blocks the
     # supervisor until init returns, which would head-of-line-block every
     # other repo's first call. The continue runs before any queued call.
+    Process.flag(:max_heap_size, %{
+      size: div(max_heap_bytes(), :erlang.system_info(:wordsize)),
+      kill: true,
+      error_logger: true,
+      include_shared_binaries: true
+    })
+
     {:ok, %{repo_url: repo_url, graph: nil, error: nil, answers: %{}, deadline: nil}, {:continue, :build}}
   end
 
   @impl GenServer
   def handle_continue(:build, state) do
-    case build_commit_graph(state.repo_url) do
+    case within_work_timeout(fn -> build_commit_graph(state.repo_url) end) do
       {:ok, graph} ->
         state = renew(%{state | graph: graph})
         {:noreply, state, remaining(state)}
@@ -91,7 +124,7 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
 
   @impl GenServer
   def handle_call(:refresh, _from, state) do
-    case refresh_graph(state.graph) do
+    case within_work_timeout(fn -> refresh_graph(state.graph) end) do
       {:ok, graph} ->
         state = renew(%{state | graph: graph, answers: %{}})
         {:reply, :ok, state, remaining(state)}
@@ -131,6 +164,16 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
   def handle_info(:timeout, state) do
     Registry.unregister(@registry, state.repo_url)
     {:stop, :normal, state}
+  end
+
+  defp within_work_timeout(work) do
+    {:ok, timer} = :timer.kill_after(work_timeout())
+
+    try do
+      work.()
+    after
+      :timer.cancel(timer)
+    end
   end
 
   # The deadline is anchored to the clone/fetch that produced the graph;
@@ -176,7 +219,7 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
   end
 
   defp refetch(state, target) do
-    case build_commit_graph(state.repo_url) do
+    case within_work_timeout(fn -> build_commit_graph(state.repo_url) end) do
       {:ok, fresh} ->
         # A fresh graph invalidates the memoized answers and renews the TTL.
         state = renew(%{state | graph: fresh, answers: %{}})

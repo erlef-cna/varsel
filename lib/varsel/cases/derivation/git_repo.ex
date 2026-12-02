@@ -15,6 +15,9 @@ defmodule Varsel.Cases.Derivation.GitRepo do
   therefore share one lifecycle by construction — a new release tag becomes
   visible on every code path at once, and no answer can outlive the scan it
   came from. One slow repository blocks only its own server.
+
+  A server that runs past its work timeout or outgrows its memory limit is
+  killed, and its callers get `{:error, :resource_limit_exceeded}`.
   """
 
   @behaviour Varsel.Cases.Derivation.GitBackend
@@ -25,8 +28,9 @@ defmodule Varsel.Cases.Derivation.GitRepo do
   @registry Varsel.Cases.Derivation.GitRepo.Registry
   @supervisor Varsel.Cases.Derivation.GitRepo.DynamicSupervisor
 
-  # The first call per repository pays for the full clone + graph walk.
-  @call_timeout to_timeout(minute: 10)
+  # A call can wait behind one unit of server work. The server is killed at
+  # its work timeout, so a caller never waits much longer than that.
+  @call_margin to_timeout(second: 5)
 
   @impl GitBackend
   def tags_containing(repo_url, sha), do: call(repo_url, {:tags_containing, sha})
@@ -49,7 +53,7 @@ defmodule Varsel.Cases.Derivation.GitRepo do
   # its own, and refresh's contract is only that subsequent queries see fresh
   # data — which a stopped server satisfies by rescanning on the next call.
   defp refresh_server(pid) do
-    _ = GenServer.call(pid, :refresh, @call_timeout)
+    _ = GenServer.call(pid, :refresh, call_timeout())
     :ok
   catch
     # Lost the race against the server's own expiry — already gone.
@@ -60,12 +64,19 @@ defmodule Varsel.Cases.Derivation.GitRepo do
   # the only remaining race is the server expiring between start and call;
   # that exits the call and is retried once against a fresh server.
   defp call(repo_url, request, retry? \\ true) do
-    GenServer.call(server(repo_url), request, @call_timeout)
+    GenServer.call(server(repo_url), request, call_timeout())
   catch
     :exit, {reason, {GenServer, :call, _args}}
     when retry? and reason in [:noproc, :normal, :shutdown] ->
       call(repo_url, request, false)
+
+    # The server went over its time or memory bound. No retry: the same
+    # repository would run into the same bound.
+    :exit, {:killed, {GenServer, :call, _args}} ->
+      {:error, :resource_limit_exceeded}
   end
+
+  defp call_timeout, do: Server.work_timeout() + @call_margin
 
   defp server(repo_url) do
     case DynamicSupervisor.start_child(@supervisor, {Server, repo_url}) do

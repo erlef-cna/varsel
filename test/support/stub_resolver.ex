@@ -17,12 +17,17 @@ defmodule Varsel.Test.StubResolver do
 
       StubResolver.stub(%{"rebind.example" => [[{93, 184, 216, 34}], [{127, 0, 0, 1}]]})
 
+  A host given `:never` does not answer at all, which holds the caller the
+  way a stalled remote does:
+
+      StubResolver.stub(%{"stalled.example" => :never})
+
   Unlisted hosts answer `{:error, :nxdomain}`.
   """
 
   @key {__MODULE__, :answers}
 
-  @spec stub(%{String.t() => [tuple()] | [[tuple()]]}) :: :ok
+  @spec stub(%{String.t() => [tuple()] | [[tuple()]] | :never}) :: :ok
   def stub(answers) do
     :persistent_term.put(@key, answers)
     :ok
@@ -40,6 +45,7 @@ defmodule Varsel.Test.StubResolver do
     host = to_string(charlist)
 
     case @key |> :persistent_term.get(%{}) |> Map.fetch(host) do
+      {:ok, :never} -> Process.sleep(:infinity)
       {:ok, answers} -> answer(host, answers, family)
       :error -> {:error, :nxdomain}
     end
