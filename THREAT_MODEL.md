@@ -238,8 +238,54 @@ from any actor.
 
 ## 4. Trust boundaries and data flow
 
+```mermaid
+flowchart LR
+  anon[Anonymous]
+  user[User, supporter, POC]
+  hex[hex.pm service]
+  repohost[Repository host]
+  commenter[GitHub commenter]
+
+  subgraph fly[Fly.io edge, TLS]
+    subgraph app[Varsel]
+      web[HTML, JSON, feeds]
+      api[GraphQL, MCP]
+      oauth[OAuth server]
+      intake[hex.pm intake]
+      policies{{Ash policies}}
+      jobs[Oban jobs]
+      db[(PostgreSQL)]
+    end
+  end
+
+  mitre[MITRE]
+  github[GitHub]
+  smtp[SMTP relay]
+  cimd[client_id URL]
+
+  anon --> web
+  anon --> oauth
+  user --> web
+  user --> api
+  hex -- service token --> intake
+  web --> policies
+  api --> policies
+  intake --> policies
+  jobs --> policies
+  policies --> db
+  oauth -- CIMD fetch --> cimd
+  jobs -- publish, import --> mitre
+  jobs -- advisories --> github
+  commenter -- comments, read by the poll --> github
+  github -- comment poll --> jobs
+  jobs -- mail --> smtp
+  jobs -- git fetch --> repohost
+```
+
 The **primary trust boundary is authentication + role**. Every Ash resource
-is guarded by `Ash.Policy.Authorizer`; the web pipelines
+is guarded by `Ash.Policy.Authorizer`, with two exceptions named below:
+`CveValidation`, which holds no data, and the audit trail's version resources,
+which no surface exposes. The web pipelines
 (`router.ex`) resolve an actor from one of three credential types (API key,
 session JWT, OAuth 2.1 bearer) and every action re-applies its policy. There
 is no "inside the app, everything is trusted" zone — even LiveView mounts
@@ -1219,6 +1265,15 @@ number.
 - *Tier:* `security-critical` (DoS).
 - *Threshold:* a single request that outruns its bound is a bug. Volume across
   many requests is not (§3).
+
+### Worked routing examples
+
+| Reported | Sink | Attacker needs | Routes to | Licensed by |
+| --- | --- | --- | --- | --- |
+| An anonymous client reads a CVE record that is still a draft | The CVE read action | Nothing | `VALID` | `P-AUTHZ` |
+| A token issued for the MCP surface is accepted on `/gql` | `/gql` | An OAuth client with a user's MCP grant | `VALID` | `P-OAUTH-AUD` |
+| The server fetches any public git host that a case names | `repo_url` | POC or assigned supporter | `BY-DESIGN: property-disclaimed` | `D-PUBLIC-HOST` |
+| A staging build made with `MIX_ENV=dev` lets anyone sign in as a POC | Mock login | Nothing | `OUT-OF-MODEL: non-default-build` | §5a |
 
 ---
 
