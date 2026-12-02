@@ -571,8 +571,8 @@ claims:
 - **Time/clock:** the git-derivation cache relies on a monotonic clock, and
   OAuth token expiry on the wall clock. The only assumption is a correctly
   set host clock.
-- **Secrets at rest:** DB access control protects OAuth client secrets and
-  the `report`/case data. The access and refresh tokens that a provider
+- **Secrets at rest:** DB access control protects the `report`/case data.
+  OAuth clients are public clients and have no secret. The access and refresh tokens that a provider
   sign-in stores on its identity are encrypted with the Cloak/AES-GCM vault
   (`CLOAK_KEY`, `runtime.exs`, `user_identity.ex`). `HEX_SIGNING_KEY` is the
   private key that signs Varsel's own requests to hex.pm. Only the
