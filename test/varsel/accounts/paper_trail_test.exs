@@ -5,6 +5,7 @@
 defmodule Varsel.Accounts.PaperTrailTest do
   use Varsel.DataCase, async: true
 
+  alias Varsel.Accounts.Token
   alias Varsel.Accounts.User
   alias Varsel.Accounts.UserIdentity
 
@@ -59,6 +60,28 @@ defmodule Varsel.Accounts.PaperTrailTest do
     update_version = Enum.find(versions, &(&1.version_action_name == :set_role))
     assert update_version.changes == %{"role" => "supporter"}
     assert update_version.user_id == poc.id
+  end
+
+  test "a session's version leaves out where it was signed in from" do
+    user = register_user()
+    details = %{"user_agent" => "Mozilla/5.0 (Macintosh) Chrome/141", "ip" => "198.51.100.4"}
+
+    {:ok, _token, %{"jti" => jti}} =
+      AshAuthentication.Jwt.token_for_user(user, %{}, context: %{shared: %{sign_in_details: details}})
+
+    assert %{extra_data: ^details} = Ash.get!(Token, jti, authorize?: false)
+
+    stored =
+      Token.Version
+      |> Ash.read!(authorize?: false)
+      |> Enum.filter(&(&1.version_action_name == :store_token))
+
+    assert stored != []
+
+    for version <- stored do
+      refute Map.has_key?(version.changes, "extra_data")
+      assert %{"purpose" => "user"} = version.changes
+    end
   end
 
   test "user identity versions never contain OAuth tokens" do
