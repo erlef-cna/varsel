@@ -46,7 +46,7 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
   @error_grace to_timeout(millisecond: 250)
 
   # Bound the graph walk so a pathological `repo_url` can't tie up derivation
-  # (see THREAT_MODEL.md §9): abort once the reachable commit count exceeds
+  # (see `P-BOUNDS` in THREAT_MODEL.md): abort once the reachable commit count exceeds
   # this. 250k sits well above any real repo — OTP, one of the largest, is
   # ~65k commits. (A byte cap on the fetch itself isn't usable here: `tree:0`
   # returns only commit objects, and exgit's `max_cache_bytes` evicts exactly
