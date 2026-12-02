@@ -6,9 +6,9 @@ defmodule VarselWeb.Plugs.ApiKeyAuth do
   @moduledoc """
   Authenticates `Authorization: Bearer eefcna_...` API keys.
 
-  Only engages when the bearer token carries the API-key prefix; JWTs (or no
-  header at all) fall through untouched so `load_from_bearer` / anonymous
-  access keep working on the same pipeline. A present-but-invalid API key is
+  Only engages when the bearer token carries the API-key prefix. Any other
+  bearer, or no header at all, falls through untouched to the next plug of
+  the pipeline. A present-but-invalid API key is
   a hard 401 (`AshAuthentication.Strategy.ApiKey.Plug` halts even with
   `required?: false`, which is why the prefix dispatch lives here).
   """
