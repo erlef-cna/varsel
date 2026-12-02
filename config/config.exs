@@ -66,7 +66,16 @@ config :logger, :default_formatter,
 # variant with a second Lumis engine inside the NIF stays out.
 config :mdex_native, syntax_highlighter: nil
 
-config :phoenix, :filter_parameters, ["password", "token"]
+# Phoenix filters a logged parameter when its name contains one of these, so
+# each name that carries a credential needs an entry that it contains.
+config :phoenix, :filter_parameters, [
+  "password",
+  "token",
+  "api_key",
+  "secret",
+  "code",
+  "assertion"
+]
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
