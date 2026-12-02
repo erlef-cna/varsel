@@ -31,7 +31,7 @@ defmodule Varsel.Accounts.Token do
 
   paper_trail do
     change_tracking_mode :changes_only
-    ignore_attributes [:created_at, :updated_at]
+    ignore_attributes [:created_at, :updated_at, :extra_data]
     only_when_changed? true
     store_action_name? true
     sensitive_attributes :redact
