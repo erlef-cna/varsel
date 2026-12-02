@@ -18,6 +18,9 @@ SPDX-License-Identifier: Apache-2.0
 - **Triage policy:** `strict`. Every disposition in §13 closes on the
   document's own authority, with one exception called out in that section: a
   claim that rests on a login provider's behaviour is escalated, not closed.
+- **Tiers:** a §8 property is `security-critical` or `correctness-only`. A
+  violation of a `security-critical` property is handled as a vulnerability,
+  and its severity is scored per report.
 - **Relationship to `SECURITY.md`:** this document accompanies `SECURITY.md`
   (it does not replace it). `SECURITY.md` holds the disclosure policy and a
   short Scope section that links here; this document is the detailed model.
@@ -895,8 +898,8 @@ none of the authorization properties, by construction rather than by defect.
    - *Violation symptom:* an actor performs an action, or reads a row/field,
      §2 forbids (e.g. a supporter approves a case, an anonymous
      client reads a `draft` CVE, a non-POC reads another user's email).
-   - *Severity:* `critical` (auth bypass / privilege escalation) for writes
-     and lifecycle; `high` (information disclosure) for cross-actor reads.
+   - *Tier:* `security-critical` (auth bypass / privilege escalation for
+     writes and lifecycle, information disclosure for cross-actor reads).
    - (all `policies do` blocks)
 
 2. **`P-PUBLISH`. Publish authority is POC-only and cannot be reached below POC.**
@@ -911,7 +914,7 @@ none of the authorization properties, by construction rather than by defect.
    from a request.
    - *Violation symptom:* a non-POC causes a write to MITRE or publishes an
      enrichment, or an un-approved case reaches `publishing`.
-   - *Severity:* `critical`.
+   - *Tier:* `security-critical`.
    - (`cve_record.ex`, `case.ex`)
 
 3. **`P-CVE-ID`. A CVE ID is taken once, and only while the case can still use it.**
@@ -933,8 +936,8 @@ none of the authorization properties, by construction rather than by defect.
      case, a second ID replaces one already assigned, a failed assignment
      leaves a reservation outside the pool, or an open case loses its ID to
      the pool.
-   - *Severity:* `medium` (identifier waste and a misleading record, not a
-     disclosure).
+   - *Tier:* `correctness-only` (identifier waste and a misleading record,
+     not a disclosure).
    - (`case.ex`, `cve_id_assignable.ex`, `assign_cve_record.ex`,
      `cve_record.ex`, `handle_cve_record_on_close.ex`)
 
@@ -952,7 +955,7 @@ none of the authorization properties, by construction rather than by defect.
    see, so a non-POC listing users directly gets an empty result rather than
    redacted rows.
    - *Violation symptom:* a non-POC reads another user's address or role.
-   - *Severity:* `high`.
+   - *Tier:* `security-critical`.
    - (`user.ex`)
 
 5. **`P-CASE-ACCESS`. Case content is confined to the people on the case, and writing it
@@ -970,7 +973,7 @@ none of the authorization properties, by construction rather than by defect.
      assigned to nor subscribed to through a list; a role-less user or a list
      subscriber edits a case, accepts a proposal, or gains access to a case
      no assignment or list of theirs covers.
-   - *Severity:* `high` (unpublished advisory content is embargoed).
+   - *Tier:* `security-critical` (unpublished advisory content is embargoed).
    - (`case.ex`, `case_assignment.ex`, `proposal.ex`, `predisclosure/`)
 
 6. **`P-OAUTH-AUD`. OAuth separation between surfaces.**
@@ -985,7 +988,7 @@ none of the authorization properties, by construction rather than by defect.
    alone. A token never exceeds the underlying user's role.
    - *Violation symptom:* a token issued for one surface is accepted on the
      other, or one grant covers both surfaces.
-   - *Severity:* `high`.
+   - *Tier:* `security-critical`.
    - (`oauth2_server.ex`, `oauth_bearer_auth.ex`, `graphql_socket.ex`)
 
 7. **`P-SECRETS`. API keys and tokens stored hashed / redacted.**
@@ -996,7 +999,7 @@ none of the authorization properties, by construction rather than by defect.
    `code` or `assertion`.
    - *Violation symptom:* a recoverable key/secret appears in the DB, a log,
      or an error response.
-   - *Severity:* `high`.
+   - *Tier:* `security-critical`.
    - (`api_key.ex`, `token.ex`, `config.exs`)
 
 8. **`P-SESSIONS`. A user sees and ends their own sessions, and only their own.**
@@ -1040,7 +1043,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Violation symptom:* one user lists or revokes another's sessions; a
      revoked token still authenticates; a LiveView open under a revoked token
      keeps acting for it; sign-in details readable by anyone but their owner.
-   - *Severity:* `high` (session-fixation-adjacent / PII disclosure).
+   - *Tier:* `security-critical` (session-fixation-adjacent / PII disclosure).
    - (`token.ex`, `auth_controller.ex`, `revoke_tokens.ex`,
      `sign_in_details.ex`, `record_sign_in_details.ex`, `client_ip.ex`,
      `account_settings_live.ex`)
@@ -1056,8 +1059,7 @@ none of the authorization properties, by construction rather than by defect.
    (`script-src 'self'`, no `unsafe-inline`) is an independent second layer.
    - *Violation symptom:* stored XSS — content executes script in a viewer's
      session — or stored content draws its own layout over the page.
-   - *Severity:* `critical` if it fired; mitigated to `low` residual by the
-     sanitizer + CSP.
+   - *Tier:* `security-critical`.
    - (`markdown.ex`, `cve_view.ex`, `config.exs`)
 
    **`P-XML`. The XML surfaces are structurally safe.** The Atom and RSS feeds and the
@@ -1069,7 +1071,7 @@ none of the authorization properties, by construction rather than by defect.
    reaches either document.
    - *Violation symptom:* a value from a record or a request appears as
      markup in a feed or the sitemap, or either document fails to parse.
-   - *Severity:* `high` (XML injection into a syndicated document).
+   - *Tier:* `security-critical` (XML injection into a syndicated document).
    - (`feed_controller.ex`, `sitemap_controller.ex`)
 
 10. **`P-INTAKE`. Report intake is size-bounded, and rate-bounded below any CNA role.**
@@ -1095,7 +1097,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Violation symptom:* an oversized `report_json` is persisted, or a
      role-less reporter submits past the cap by a route that skips it — a
      surface reaching report intake without the checks, not a counter reset.
-   - *Severity:* `moderate` (storage).
+   - *Tier:* `security-critical` (storage).
    - (`report_json_size.ex`, `rate_limit_reports.ex`, `hammer.ex`)
 
 11. **`P-CONTACT`. Contact details a report names are visible to POCs only.**
@@ -1109,7 +1111,7 @@ none of the authorization properties, by construction rather than by defect.
    could name them would grant case access by submitting.
    - *Violation symptom:* a non-POC reads a `case_invites.email` value, or a
      caller names people through `:submit_report`.
-   - *Severity:* `moderate` (third-party PII disclosure).
+   - *Tier:* `security-critical` (third-party PII disclosure).
    - (`case_invite.ex`, `take_report.ex`)
 
 12. **`P-BROWSER`. CSRF / clickjacking / cross-origin hardening on the browser surface.**
@@ -1118,7 +1120,7 @@ none of the authorization properties, by construction rather than by defect.
    `same-site` (dropped only for the public JSON/feed data by design).
    - *Violation symptom:* a cross-site POST is accepted, the app is framed,
      or a private response is fetched cross-origin.
-   - *Severity:* `high`.
+   - *Tier:* `security-critical`.
    - (`router.ex`, `security_headers.ex`, `public_resource.ex`)
 
 13. **`P-EGRESS`. Git egress reaches only a public address, at the moment it connects.**
@@ -1136,7 +1138,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Violation symptom:* a clone connects to a loopback, RFC 1918, or other
      non-public address; or a pinned request accepts a certificate that does
      not match the named host.
-   - *Severity:* `high` (server-side request forgery).
+   - *Tier:* `security-critical` (server-side request forgery).
    - *Bound:* the privilege to set `repo_url` is POC or assigned supporter
      (§4), and the host may still be any *public* one — that is deliberate
      (§9).
@@ -1148,7 +1150,7 @@ none of the authorization properties, by construction rather than by defect.
    a shell or used to build a path.
    - *Violation symptom:* a caller-supplied string is interpreted by the
      shell, or reaches the subprocess as an argument rather than on stdin.
-   - *Severity:* `critical` (command execution).
+   - *Tier:* `security-critical` (command execution).
    - (`cvelint.ex`)
 
 15. **`P-IDENTITY`. One provider cannot take over an account made with another.**
@@ -1161,7 +1163,7 @@ none of the authorization properties, by construction rather than by defect.
    cannot be unlinked, since providers are the only way in.
    - *Violation symptom:* signing in with provider B lands in an account
      created with provider A, or a link moves an identity between accounts.
-   - *Severity:* `critical` (account takeover).
+   - *Tier:* `security-critical` (account takeover).
    - *Bound:* this rests on the provider's `sub` being stable and
      non-reusable — for Hex.pm, on it offering no rename (§7).
    - (`resolve_oauth_identity.ex`, `user_identity.ex`)
@@ -1183,7 +1185,7 @@ none of the authorization properties, by construction rather than by defect.
    - *Violation symptom:* a non-POC changes an approved case, content changes
      past `:approved` without a reopen, or a write from a stale snapshot lands
      over a newer row.
-   - *Severity:* `high` (integrity of the record behind a published
+   - *Tier:* `security-critical` (integrity of the record behind a published
      advisory — review evidence and published content must not diverge).
    - *Bound:* enforcement is per-write against the current row. A child-row
      write racing the case's approval inside the same check-to-commit window
@@ -1206,7 +1208,7 @@ none of the authorization properties, by construction rather than by defect.
    holds no editorial work.
    - *Violation symptom:* an import replaces the state or `cve_json` of a row
      in a protected state.
-   - *Severity:* `high` (silent loss of accepted editorial work).
+   - *Tier:* `security-critical` (silent loss of accepted editorial work).
    - (`cve_record.ex`)
 
 18. **`P-RETURN`. Sign-in only ever returns to a path on this site.**
@@ -1224,7 +1226,7 @@ none of the authorization properties, by construction rather than by defect.
    `/oauth/authorize` request (`ConsentRouter`).
    - *Violation symptom:* signing in redirects to another origin, or a header
      is split by a CR/LF in the value.
-   - *Severity:* `high` (open redirect — phishing and OAuth-flow abuse).
+   - *Tier:* `security-critical` (open redirect — phishing and OAuth-flow abuse).
    - (`return_path.ex`, `sign_in_path.ex`, `auth_controller.ex`)
 
 **`P-BOUNDS`. Resource bound — the one quantified line.** Each guardrail below bounds a
@@ -1249,7 +1251,7 @@ number.
 
 - *Violation symptom:* an operation outruns its bound, or a bound the table
   claims turns out to be absent.
-- *Severity:* `moderate` (DoS).
+- *Tier:* `security-critical` (DoS).
 - *Threshold:* a single request that outruns its bound is a bug. Volume across
   many requests is not (§3).
 
