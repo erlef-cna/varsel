@@ -70,7 +70,7 @@ defmodule VarselWeb.Endpoint do
   plug VarselWeb.Plugs.ClientIp, headers: ~w[x-forwarded-for]
 
   plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json, Absinthe.Plug.Parser],
+    parsers: [:urlencoded, :json, Absinthe.Plug.Parser],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
