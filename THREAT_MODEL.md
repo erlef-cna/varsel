@@ -206,7 +206,7 @@ dynamic code loading from any actor.
   finding that a *production build declares it* is a build/deployment error
   (§10), not a code defect. (`router.ex`, `user.ex`)
 - **The `cvelint` and `exgit` third-party tools themselves.** Varsel invokes
-  them; bugs *inside* them are upstream (see §6). Varsel owns only how it
+  them; bugs *inside* them are upstream (see §6b). Varsel owns only how it
   feeds them.
 - **Correctness of the CVE/OSV data content.** Whether a published advisory
   is factually accurate or complete is an editorial/CNA-process matter, not a
@@ -455,7 +455,7 @@ claims:
 
 - **Runtime:** Elixir/OTP on the BEAM; PostgreSQL as the only datastore;
   Bandit HTTP server; Oban for background jobs. Memory-safe runtime — the
-  memory-corruption class of §7 that dominates C-library models is **not
+  memory-corruption class that dominates C-library models is **not
   applicable** here. (`mix.exs`, `config.exs`)
 - **Deployment:** behind TLS (Fly.io); `PHX_HOST` and all secrets supplied by
   environment. In prod the app **forces HTTPS and sends HSTS**: `force_ssl`
@@ -545,7 +545,7 @@ per-derivation bounds in §8 cap a single walk. Each server holds its
 repository's commit-object store in memory for its lifetime and releases it
 when it expires, so memory grows with the number of **distinct URLs derived
 within one TTL window** — there is no count-based eviction. That is bounded
-in practice by the POC/assignee privilege needed to add a package (§9).
+in practice by the POC/assignee privilege needed to add a package (§4).
 (`git_repo.ex`, `git_repo/server.ex`, `application.ex`)
 
 ### 5a. Build-time and configuration variants
@@ -579,9 +579,9 @@ from controlling only its size.
 
 | Surface | Parameter | Control kind | Attacker-controllable? | Sink / caller must |
 | --- | --- | --- | --- | --- |
-| `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | **Yes — any authenticated user** | Persisted (size-capped, and rate-capped for a role-less reporter — §8); triage UI (escaped, §7/§8). The resulting notification emails are content-free (link only), so the payload never leaves the authenticated console. |
+| `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | **Yes — any authenticated user** | Persisted (size-capped, and rate-capped for a role-less reporter — §8); triage UI (escaped, §6a/§8). The resulting notification emails are content-free (link only), so the payload never leaves the authenticated console. |
 | `Case.submit_report_from_hex` (`/api/hex/reports`) | `summary`, `description`, `package` | data + size | **Yes — whoever holds a configured signing key**, on behalf of a hex.pm user who is not authenticated here | Persisted whole in `report_json`; same triage UI and content-free notification emails as a web report. |
-| `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | **Yes — same** | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report, and a later hex sign-in with it makes that account the reporter. hex.pm asserts these people are real and their addresses verified; we store the assertion, not a verified fact (§8) |
+| `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | **Yes — same** | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report, and a later hex sign-in with it makes that account the reporter. hex.pm asserts these people are real and their addresses verified; we store the assertion, not a verified fact (§7) |
 | `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | **Yes — whoever holds a configured signing key** | Clears `email` on every hex.pm invite matching either, cancelling an invite email not yet sent. Nothing else is written and nothing is returned, so a key holder can blank any hex.pm-named person's address and learns nothing (§10 7a) |
 | `Comment.post` | the mentions in `body` (`[@name](mention:<id>)`) | resource name | **Yes — POC / assigned user**, naming any account id | Name who gets a `:mentioned` notification. Only a POC or a user assigned to the case is notified, so a mention tells no one outside the case that it exists, and the notification is content-free like every other (`fan_out.ex`, `mentions.ex`) |
 | `Case.grant_access` / `CaseInvite.invite` | `email` | data | **Yes — POC / assigned supporter only** | One outbound invite email to that address, accepted only when the handle's provider lists no address for the account and refused when it lists a different one. One email per address per case (`resolve_contact.ex`) |
@@ -611,7 +611,7 @@ program, and it is declarative data applied to a JSON document.
 on-disk project file, session blob, or user-writable data directory on
 startup, so the "opening a file executes code" class does not apply. The one
 externally-fetched artifact re-read across runs is the CWE/CAPEC catalog and
-the OTP versions table — all from fixed MITRE/GitHub hosts (§6a/§6b), not
+the OTP versions table — all from fixed MITRE/GitHub hosts (§4/§5), not
 attacker-writable.
 
 **Size / rate.** `report_json` is free-form JSON from any authenticated user,
@@ -635,9 +635,9 @@ into the first row: the runtime answers them.
 | Memory bounds, numeric limits, reference lifecycle, cyclic topology, callback execution, untrusted deserialization | **N/A** | Memory-safe runtime; no caller-supplied code (§6); nothing deserializes an untrusted object graph. Inputs are JSON and typed action arguments. | §5, §6 |
 | Failure atomicity — database writes | **claimed** | An action commits or rolls back whole, hooks included. A write bound to a row the database has moved past is refused, not merged. | property 15 |
 | Failure atomicity — outbound effects | **disclaimed** | Nothing rolls back a publish MITRE accepted, a mail the relay took, or a fetch that already connected. Retries may repeat them. | §9 |
-| Concurrency — editorial writes | **claimed** | Concurrent edits to the four state-machine resources serialize through an optimistic lock; the loser is refused. | property 15 |
-| Concurrency — derivation | **claimed** | One GenServer per `repo_url`, so a slow or hostile repository occupies only its own process. | §5, property 12 |
-| Concurrency — credential withdrawal | **claimed** | A socket or LiveView holds the actor it resolved at connect/mount; revoking the credential closes the connection rather than letting it act on. | property 8 |
+| Concurrency — editorial writes | **claimed** | Concurrent edits to the three state-machine resources serialize through an optimistic lock; the loser is refused. | property 15 |
+| Concurrency — derivation | **claimed** | One GenServer per `repo_url`, so a slow or hostile repository occupies only its own process. | §5 |
+| Concurrency — credential withdrawal | **claimed** | A socket or LiveView holds the actor it resolved at connect/mount; revoking the credential closes the connection rather than letting it act on. | §4, property 8 |
 | Resource use — per operation | **claimed** | Each derivation, report and subprocess call carries a hard bound. | §8, resource bound |
 | Resource use — aggregate volume | **out of scope** | Resisting volume-based DoS is not a goal (§3). Nothing bounds how many operations an actor starts, how many rows they create, or how much outbound traffic they drive. One exception: report submission below a CNA role. | §3, §9 |
 | Rate-limit accuracy | **disclaimed** | The one in-app limit counts in ETS replicated across the cluster over PubSub: it resets on restart, and asynchronous replication lets concurrent hits on different nodes race past the cap. An abuse mitigation, not a guarantee. | property 10 |
@@ -702,7 +702,7 @@ a bug inside a linked, vendored, or shelled-out-to dependency is reported
 upstream and fixed here by **updating the dependency once a fix is
 released** — nothing more. There is no per-dependency ownership adjudication
 to make. Patch status, pinning, and provenance are **build hygiene, out of
-scope** per §1.
+scope**.
 
 **Using one wrongly is still ours.** The rule above covers a dependency
 failing *its own* contract while Varsel used it as documented. A finding that
@@ -717,7 +717,7 @@ code) are `exgit` (git data from a case's `repo_url`), `mdex` (author markdown
 tree-sitter WASM grammar the fence's language names, among the configured
 few), and `cvelint` together with `exile`, which carries the record to it:
 any authenticated caller can hand `validate_cve_record*` an arbitrary
-`cve_json` (§5), and `ash_authentication_oauth2_server` together with `req`,
+`cve_json` (§4), and `ash_authentication_oauth2_server` together with `req`,
 which fetch the metadata document at whatever URL an anonymous caller
 presents as a CIMD `client_id` (§6). `saxy` is fed only trusted or fixed-host
 data, so its surface is not attacker-reachable. This list informs
@@ -810,7 +810,7 @@ build** (`MIX_ENV=prod`) — a build that ships the mock login (§5a) provides
 none of the authorization properties, by construction rather than by defect.
 
 1. **Role-scoped authorization on every resource.**
-   Every action is policy-gated; the role→action matrix in §2 holds. Nothing
+   Every action is policy-gated; the caller roles in §2 hold. Nothing
    runs with `authorize?: false`: outside tests the flag is banned by the
    `AshCredo.Check.Warning.AuthorizeFalse` credo check (`.credo.exs`), and
    app code carries no use of it. Internal operations
@@ -824,7 +824,7 @@ none of the authorization properties, by construction rather than by defect.
    join tables and the notification-email reconcile authorize this way, and
    carry no Oban bypass at all.
    - *Violation symptom:* an actor performs an action, or reads a row/field,
-     the matrix forbids (e.g. a supporter approves a case, an anonymous
+     §2 forbids (e.g. a supporter approves a case, an anonymous
      client reads a `draft` CVE, a non-POC reads another user's email).
    - *Severity:* `critical` (auth bypass / privilege escalation) for writes
      and lifecycle; `high` (information disclosure) for cross-actor reads.
@@ -1167,7 +1167,7 @@ number.
   claims turns out to be absent.
 - *Severity:* `moderate` (DoS).
 - *Threshold:* a single request that outruns its bound is a bug. Volume across
-  many requests is not (§9).
+  many requests is not (§3).
 
 ---
 
@@ -1470,7 +1470,7 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
    otherwise — is `VALID` against property 12.
 4. A report that an action is reachable by the wrong actor turns on **which
    policies match that action** (§4), not on the framework's default. Read
-   them; a matching policy that grants what the §2 role matrix does not is
+   them; a matching policy that grants what the §2 caller roles do not is
    `VALID`.
 5. Otherwise take the first matching row, reading the table top to bottom.
 
