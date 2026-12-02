@@ -300,17 +300,20 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     uuid_primary_key :id
 
     attribute :ghsa_id, :string do
+      constraints max_length: 100
       allow_nil? false
       public? true
     end
 
     attribute :owner, :string do
       description "The repository owner, nil for a global database entry."
+      constraints max_length: 100
       public? true
     end
 
     attribute :repo, :string do
       description "The repository name, nil for a global database entry."
+      constraints max_length: 100
       public? true
     end
 
@@ -327,14 +330,18 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
 
     attribute :title, :string do
       description "The advisory's summary line."
+      constraints max_length: 1024
       public? true
     end
 
     attribute :cve_id, :string do
       description "The CVE ID GitHub shows on the advisory."
+      constraints max_length: 100
       public? true
     end
 
+    # GitHub's answer for one advisory.
+    # credo:disable-for-next-line Varsel.Credo.Check.UnboundedAttribute
     attribute :advisory, :map do
       description "The advisory as GitHub last returned it."
       allow_nil? false

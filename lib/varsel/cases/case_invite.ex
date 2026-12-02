@@ -250,12 +250,14 @@ defmodule Varsel.Cases.CaseInvite do
 
     attribute :username, :ci_string do
       description "The handle at that provider, as the provider spells it."
+      constraints max_length: 100
       allow_nil? false
       public? true
     end
 
     attribute :note, :string do
       description "Why this person was invited (optional)."
+      constraints max_length: 2_000
       public? true
     end
 
@@ -268,6 +270,7 @@ defmodule Varsel.Cases.CaseInvite do
 
     attribute :email, :ci_string do
       description "The address the invite email goes to, when there is one."
+      constraints max_length: 254
       public? true
       sensitive? true
     end

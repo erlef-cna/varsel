@@ -150,6 +150,7 @@ defmodule Varsel.Cases.CaseAssignment do
 
     attribute :note, :string do
       description "Why this user was assigned (optional)."
+      constraints max_length: 2_000
       public? true
     end
 

@@ -79,28 +79,34 @@ defmodule Varsel.Accounts.OauthClient do
     uuid_v7_primary_key :id
 
     attribute :client_name, :string do
+      constraints max_length: 200
       allow_nil? false
       public? true
     end
 
     attribute :redirect_uris, {:array, :string} do
+      constraints max_length: 10, items: [max_length: 2048]
       allow_nil? false
       public? true
     end
 
     attribute :grant_types, {:array, :string} do
+      constraints max_length: 10, items: [max_length: 100]
       public? true
     end
 
     attribute :response_types, {:array, :string} do
+      constraints max_length: 10, items: [max_length: 100]
       public? true
     end
 
     attribute :token_endpoint_auth_method, :string do
+      constraints max_length: 100
       public? true
     end
 
     attribute :scope, :string do
+      constraints max_length: 1_000
       public? true
     end
 
@@ -109,6 +115,7 @@ defmodule Varsel.Accounts.OauthClient do
     end
 
     attribute :cimd_url, :string do
+      constraints max_length: 2048
       public? true
     end
 

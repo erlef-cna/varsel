@@ -88,6 +88,7 @@ defmodule Varsel.CWE.View do
     end
 
     attribute :name, :string do
+      constraints max_length: 1_000
       allow_nil? false
       public? true
     end
@@ -103,6 +104,7 @@ defmodule Varsel.CWE.View do
     end
 
     attribute :objective, :string do
+      constraints max_length: 200_000
       allow_nil? false
       public? true
     end

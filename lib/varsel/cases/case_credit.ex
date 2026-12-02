@@ -211,12 +211,14 @@ defmodule Varsel.Cases.CaseCredit do
 
     attribute :name, :string do
       description "The credited person's real name (or tool/organization name)."
+      constraints max_length: 4096
       allow_nil? false
       public? true
     end
 
     attribute :organization, :string do
       description "Optional affiliation, appended as \" / <organization>\"."
+      constraints max_length: 4096
       public? true
     end
 
@@ -224,12 +226,13 @@ defmodule Varsel.Cases.CaseCredit do
       description "Every role the person had, each rendered as its own credits[] entry."
       allow_nil? false
       default [:finder]
-      constraints min_length: 1
+      constraints min_length: 1, max_length: 20
       public? true
     end
 
     attribute :handles, {:array, Handle} do
       description "The provider accounts the person goes by, one per provider."
+      constraints max_length: 20
       allow_nil? false
       default []
       public? true

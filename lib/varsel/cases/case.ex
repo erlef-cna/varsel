@@ -1415,12 +1415,15 @@ defmodule Varsel.Cases.Case do
 
     attribute :timeline, {:array, TimelineEntry} do
       description "Significant events, rendered as timeline[]. Rarely used."
+      constraints max_length: 100
       allow_nil? false
       default []
       public? true
     end
 
-    attribute :cna_override, :map do
+    attribute :cna_override, Varsel.Types.Map do
+      constraints max_encoded_size: 262_144
+
       description """
       Escape hatch: RFC 7396 JSON Merge Patch applied to the fully rendered
       CNA container as the final render step.

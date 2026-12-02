@@ -71,21 +71,25 @@ defmodule Varsel.Accounts.OauthAuthorizationCode do
     end
 
     attribute :redirect_uri, :string do
+      constraints max_length: 2048
       allow_nil? false
       public? true
     end
 
     attribute :code_challenge, :string do
+      constraints max_length: 255
       allow_nil? false
       public? true
     end
 
     attribute :scope, :string do
+      constraints max_length: 1_000
       allow_nil? false
       public? true
     end
 
     attribute :resource_uri, :string do
+      constraints max_length: 2048
       allow_nil? false
       public? true
     end

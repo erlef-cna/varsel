@@ -27,6 +27,7 @@ defmodule Varsel.Cases.CaseCredit.Handle do
 
     attribute :username, :ci_string do
       description "The handle at that provider."
+      constraints max_length: 100
       allow_nil? false
       public? true
     end

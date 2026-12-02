@@ -65,6 +65,7 @@ defmodule Varsel.Accounts.OauthRefreshToken do
   # credo:disable-for-next-line AshCredo.Check.Design.MissingTimestamps
   attributes do
     attribute :token_hash, :string do
+      constraints max_length: 255
       allow_nil? false
       public? true
     end
@@ -80,11 +81,13 @@ defmodule Varsel.Accounts.OauthRefreshToken do
     end
 
     attribute :scope, :string do
+      constraints max_length: 1_000
       allow_nil? false
       public? true
     end
 
     attribute :resource_uri, :string do
+      constraints max_length: 2048
       allow_nil? false
       public? true
     end

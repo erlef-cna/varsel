@@ -64,6 +64,32 @@ defmodule Varsel.Cases.PackageChannelTest do
     end
   end
 
+  describe "the size of a stored map" do
+    test "qualifiers larger than 16 KiB are refused", %{poc: poc, package: package} do
+      attrs = %{
+        case_id: package.case_id,
+        affected_package_id: package.id,
+        purl_type: "oci",
+        name: "gleam"
+      }
+
+      assert {:ok, _channel} =
+               Cases.add_package_channel(
+                 Map.put(attrs, :qualifiers, %{"repository_url" => String.duplicate("a", 16_000)}),
+                 actor: poc
+               )
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :qualifiers}]}} =
+               Cases.add_package_channel(
+                 Map.merge(attrs, %{
+                   name: "gleam_two",
+                   qualifiers: %{"repository_url" => String.duplicate("a", 16_384)}
+                 }),
+                 actor: poc
+               )
+    end
+  end
+
   describe "identity validation" do
     test "a package channel needs a purl type and a name", %{poc: poc, package: package} do
       assert {:error, _} =

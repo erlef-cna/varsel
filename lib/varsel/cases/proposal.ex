@@ -386,16 +386,21 @@ defmodule Varsel.Cases.Proposal do
 
     attribute :field_name, :string do
       description "The field a :set proposal changes."
+      constraints max_length: 100
       public? true
     end
 
-    attribute :proposed_value, :map do
+    attribute :proposed_value, Varsel.Types.Map do
+      constraints max_encoded_size: 262_144
+
       description "Envelope {\"value\" => ...} carrying the proposed value or :insert row payload."
+
       public? true
     end
 
     attribute :reasoning, :string do
       description "Markdown justification for the proposed change."
+      constraints max_length: 20_000
       public? true
     end
 
@@ -408,6 +413,7 @@ defmodule Varsel.Cases.Proposal do
 
     attribute :resolution_note, :string do
       description "Why the proposal was accepted/declined/superseded."
+      constraints max_length: 2_000
       public? true
     end
 

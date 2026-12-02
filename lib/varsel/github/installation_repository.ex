@@ -83,12 +83,14 @@ defmodule Varsel.GitHub.InstallationRepository do
 
     attribute :owner, :ci_string do
       description "The login of the account that owns the repository."
+      constraints max_length: 100
       allow_nil? false
       public? true
     end
 
     attribute :repo, :ci_string do
       description "The name of the repository, without its owner."
+      constraints max_length: 100
       allow_nil? false
       public? true
     end

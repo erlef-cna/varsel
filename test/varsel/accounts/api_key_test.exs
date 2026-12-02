@@ -24,6 +24,16 @@ defmodule Varsel.Accounts.ApiKeyTest do
       refute reloaded.__metadata__[:plaintext_api_key]
     end
 
+    test "a name longer than 200 characters is refused" do
+      user = register_user("api_key_long_name")
+
+      assert {:ok, _api_key} =
+               Accounts.create_api_key(%{name: String.duplicate("a", 200)}, actor: user)
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :name}]}} =
+               Accounts.create_api_key(%{name: String.duplicate("a", 201)}, actor: user)
+    end
+
     test "anonymous actors cannot create keys" do
       # relate_actor fails before policies even run when there is no actor.
       assert {:error, _error} = Accounts.create_api_key(%{name: "nope"}, actor: nil)

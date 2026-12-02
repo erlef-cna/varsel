@@ -30,7 +30,7 @@
   plugins: [Absinthe.Formatter, Spark.Formatter, Styler, Phoenix.LiveView.HTMLFormatter],
   inputs: [
     "*.{heex,ex,exs}",
-    "{config,lib,test}/**/*.{heex,ex,exs}",
+    "{config,credo,lib,test}/**/*.{heex,ex,exs}",
     "priv/*/seeds.exs",
     "storybook/**/*.exs"
   ]

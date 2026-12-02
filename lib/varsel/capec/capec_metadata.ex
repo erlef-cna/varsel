@@ -62,6 +62,7 @@ defmodule Varsel.CAPEC.CapecMetadata do
     end
 
     attribute :last_modified, :string do
+      constraints max_length: 100
       allow_nil? true
       public? true
 

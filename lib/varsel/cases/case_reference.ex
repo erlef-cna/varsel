@@ -173,6 +173,7 @@ defmodule Varsel.Cases.CaseReference do
 
     attribute :tags, {:array, :string} do
       description "CVE 5.2 reference tags (e.g. vendor-advisory, patch) or x_-prefixed custom tags."
+      constraints max_length: 50, items: [max_length: 128]
       allow_nil? false
       default []
       public? true

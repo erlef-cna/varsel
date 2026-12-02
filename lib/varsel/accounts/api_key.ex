@@ -102,6 +102,7 @@ defmodule Varsel.Accounts.ApiKey do
 
     attribute :name, :string do
       description "Human-readable label shown in the token settings UI."
+      constraints max_length: 200
       public? true
       allow_nil? false
     end

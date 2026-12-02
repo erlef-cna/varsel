@@ -53,6 +53,7 @@ defmodule Varsel.Accounts.OauthConsent do
     end
 
     attribute :scope, :string do
+      constraints max_length: 1_000
       allow_nil? false
       public? true
     end

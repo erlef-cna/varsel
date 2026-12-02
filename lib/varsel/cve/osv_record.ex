@@ -176,10 +176,13 @@ defmodule Varsel.CVE.OsvRecord do
 
     attribute :osv_id, :string do
       description "The OSV identifier, e.g. EEF-CVE-2025-12345."
+      constraints max_length: 100
       allow_nil? false
       public? true
     end
 
+    # Rendered by the application from the CVE record.
+    # credo:disable-for-next-line Varsel.Credo.Check.UnboundedAttribute
     attribute :osv_json, :map do
       description "The full OSV document as served to consumers."
       allow_nil? false
@@ -188,6 +191,7 @@ defmodule Varsel.CVE.OsvRecord do
 
     attribute :content_hash, :string do
       description "Hash of the OSV document without its modified timestamp."
+      constraints max_length: 100
       allow_nil? false
     end
 

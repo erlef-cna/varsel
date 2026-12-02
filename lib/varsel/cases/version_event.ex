@@ -182,17 +182,19 @@ defmodule Varsel.Cases.VersionEvent do
 
     attribute :commit_sha, :string do
       description "Full 40-character commit SHA of the boundary commit."
-      constraints match: ~r/^[0-9a-f]{40}$/
+      constraints match: ~r/^[0-9a-f]{40}$/, max_length: 40
       public? true
     end
 
     attribute :version, :string do
       description "Explicit version boundary for channels where commits don't apply."
+      constraints max_length: 1024
       public? true
     end
 
     attribute :note, :string do
       description "Context for reviewers (which release branch, why this boundary)."
+      constraints max_length: 2_000
       public? true
     end
 

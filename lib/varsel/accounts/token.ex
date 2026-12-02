@@ -141,6 +141,7 @@ defmodule Varsel.Accounts.Token do
 
   attributes do
     attribute :jti, :string do
+      constraints max_length: 255
       primary_key? true
       public? true
       allow_nil? false
@@ -148,6 +149,7 @@ defmodule Varsel.Accounts.Token do
     end
 
     attribute :subject, :string do
+      constraints max_length: 255
       allow_nil? false
       public? true
     end
@@ -158,10 +160,14 @@ defmodule Varsel.Accounts.Token do
     end
 
     attribute :purpose, :string do
+      constraints max_length: 255
       allow_nil? false
       public? true
     end
 
+    # Holds an IP address and the user agent, which
+    # `VarselWeb.Plugs.SignInDetails` cuts to 100 characters.
+    # credo:disable-for-next-line Varsel.Credo.Check.UnboundedAttribute
     attribute :extra_data, :map do
       public? true
     end

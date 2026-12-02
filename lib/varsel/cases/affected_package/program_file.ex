@@ -27,18 +27,22 @@ defmodule Varsel.Cases.AffectedPackage.ProgramFile do
   attributes do
     attribute :path, :string do
       description "Repository-root-relative path of the affected file."
+      constraints max_length: 1024
       allow_nil? false
       public? true
     end
 
     attribute :modules, {:array, :string} do
       description "Modules this file contributes (affected[].modules), e.g. [\"ssh_sftpd\"]."
+      constraints max_length: 500, items: [max_length: 4096]
       allow_nil? false
       default []
       public? true
     end
 
     attribute :routines, {:array, :string} do
+      constraints max_length: 2_000, items: [max_length: 4096]
+
       description """
       Routines this file contributes, in Erlang notation
       (affected[].programRoutines[].name), e.g. ["ssh_sftpd:handle_op/4"].

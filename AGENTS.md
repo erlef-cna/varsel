@@ -266,6 +266,10 @@ default dev env recompiles the whole tree and disrupts the running dev server.
 
 ### Resource patterns
 
+**Stored sizes.** A stored string or map attribute needs a size constraint
+(`max_length`, or `Varsel.Types.Map` with `max_encoded_size`). The credo check
+`Varsel.Credo.Check.UnboundedAttribute` enforces it.
+
 **State integrity.** All three state-machine resources (Case, CveRecord,
 Proposal) carry `attribute :version, :integer` plus a
 resource-global `change optimistic_lock(:version), on: [:update]`, so a stale
