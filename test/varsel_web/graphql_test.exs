@@ -82,6 +82,22 @@ defmodule VarselWeb.GraphqlTest do
     end
   end
 
+  describe "a session token as bearer" do
+    test "is refused with the challenge", %{conn: conn} do
+      poc = register_user("gql_session_poc", :poc)
+      {:ok, token, _claims} = AshAuthentication.Jwt.token_for_user(poc, %{})
+
+      conn =
+        conn
+        |> put_req_header("authorization", "Bearer " <> token)
+        |> post("/gql", %{"query" => "{ listAllCves { results { cveId } } }"})
+
+      assert response(conn, 401)
+      assert [challenge] = get_resp_header(conn, "www-authenticate")
+      assert challenge =~ "resource_metadata="
+    end
+  end
+
   describe "anonymous requests" do
     test "are rejected with the OAuth discovery challenge", %{conn: conn} do
       conn = post(conn, "/gql", %{"query" => "{ listPublishedCves { results { cveId } } }"})

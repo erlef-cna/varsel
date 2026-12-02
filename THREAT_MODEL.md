@@ -83,7 +83,6 @@ but shared/self-hosted operation is not a supported deployment shape today.
 - The public consumes published CVE/OSV/CWE/CAPEC data **anonymously** over
   HTML pages, JSON feeds and Atom/RSS. The same data is also queryable over
   GraphQL and MCP, which **require a login** via an API key or an OAuth token.
-  `/gql` also takes a session token as a bearer.
   (`README.md`, `router.ex`, `graphql_socket.ex`)
 
 **Deployment context.** A public-facing web service behind TLS on Fly.io,
@@ -401,8 +400,8 @@ daily job deletes each version one month after it was written.
 
 **The websocket carries the same login requirement as `/gql`.** A socket has
 no `conn`, so `/ws/gql` authenticates the connection itself in `connect/3`,
-from an API key or an OAuth token in the connect params. It does not take a
-session token. The resolved actor is put into the
+from an API key or an OAuth token in the connect params. The resolved actor
+is put into the
 Absinthe context, so policies apply to socket-borne documents as they do to
 posted ones. (`graphql_socket.ex`, `endpoint.ex`)
 
@@ -993,10 +992,10 @@ none of the authorization properties, by construction rather than by defect.
    grant that spans both. An access token names its resource in `aud`. A
    surface refuses a token for the other resource with `401`, and a token
    without its scope (`mcp` or `gql`) with `403 insufficient_scope`. The
-   websocket `/ws/gql` applies both checks too (§4). An API key, and a session
-   token presented to `/gql` as a bearer, are first-party credentials and
-   carry the user's own authority, so these checks apply to delegated grants
-   alone. A token never exceeds the underlying user's role.
+   websocket `/ws/gql` applies both checks too (§4). API keys are first-party
+   credentials and carry the user's own authority, so these checks apply to
+   delegated grants alone. A session token is not accepted as a bearer on
+   `/gql`, `/ws/gql` or `/mcp`. A token never exceeds the underlying user's role.
    - *Violation symptom:* a token issued for one surface is accepted on the
      other, or one grant covers both surfaces.
    - *Tier:* `security-critical`.

@@ -6,9 +6,8 @@ defmodule VarselWeb.Plugs.OauthBearerAuth do
   @moduledoc """
   Authenticates OAuth 2.1 access tokens minted by `Varsel.Oauth2Server`.
 
-  Runs after the other credential plugs (`VarselWeb.Plugs.ApiKeyAuth`,
-  `load_from_bearer`/`set_actor`): when one of them already resolved an
-  actor, the request passes through. Otherwise `BearerPlug` validates the
+  Runs after `VarselWeb.Plugs.ApiKeyAuth`: when that plug already resolved
+  an actor, the request passes through. Otherwise `BearerPlug` validates the
   bearer token as an OAuth access token, sets the actor, or replies 401
   with the `WWW-Authenticate` challenge that points OAuth/MCP clients at
   the protected-resource metadata for auto-discovery.
@@ -16,8 +15,8 @@ defmodule VarselWeb.Plugs.OauthBearerAuth do
   The required `:scope` option names the scope a token must carry for
   this surface ("mcp" for the MCP endpoint, "gql" for GraphQL); a valid
   token without it gets a 403 `insufficient_scope` response (RFC 6750
-  §3.1). API keys and session JWTs are the user's own credentials, not
-  delegated grants, so they are exempt from scope checks.
+  §3.1). An API key is the user's own credential, not a delegated grant, so
+  it is exempt from scope checks.
   """
   @behaviour Plug
 

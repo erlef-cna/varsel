@@ -16,12 +16,11 @@ defmodule VarselWeb.Router do
 
   @nav_user_load VarselWeb.Layouts.nav_user_load()
 
-  # Accepts an `eefcna_` API key, an AshAuthentication session JWT, or an
-  # OAuth 2.1 access token; anonymous requests get the 401 challenge.
+  # Accepts an `eefcna_` API key or an OAuth 2.1 access token. Each plug sets
+  # the actor for the credential it accepts. Anonymous requests get the 401
+  # challenge.
   pipeline :graphql do
     plug ApiKeyAuth
-    plug :load_from_bearer
-    plug :set_actor, :user
     plug OauthBearerAuth, oauth2_server: Varsel.Oauth2Server, scope: "gql", resource: :gql
     plug AshGraphql.Plug
   end
@@ -70,8 +69,6 @@ defmodule VarselWeb.Router do
   pipeline :api do
     plug :accepts, ["json"]
     plug ApiKeyAuth
-    plug :load_from_bearer
-    plug :set_actor, :user
     # Public JSON data — drop CORP so it can be fetched cross-origin.
     plug PublicResource
   end
