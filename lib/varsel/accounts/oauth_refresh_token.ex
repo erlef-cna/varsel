@@ -17,6 +17,10 @@ defmodule Varsel.Accounts.OauthRefreshToken do
   postgres do
     table "oauth_refresh_tokens"
     repo Varsel.Repo
+
+    custom_indexes do
+      index [:chain_id], where: "revoked_at IS NULL"
+    end
   end
 
   actions do
