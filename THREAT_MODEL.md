@@ -199,52 +199,45 @@ dynamically from any actor.
 
 ## 3. Out of scope (explicit non-goals)
 
-- **Multi-tenant / third-party self-hosting.** Varsel is not built to isolate
-  multiple independent CNAs on one instance; there is no tenant model
-  (`no multitenancy anywhere`, verified). Reports premised on
-  tenant-to-tenant isolation are out of model.
+- **Multi-tenant / third-party self-hosting.** Varsel has no tenant model and
+  does not isolate independent CNAs on one instance. A report that assumes
+  tenant-to-tenant isolation is out of model.
 - **Attackers who already hold a POC account.** A POC is a fully trusted CNA
   operator with authority to publish to MITRE, assign roles, and reach every
-  outbound integration. Threats that require *being* a POC (or convincing one
-  to act) are governance/insider concerns, not product security boundaries.
+  outbound integration. A threat that requires being a POC, or convincing one
+  to act, is a governance or insider concern (§7).
 - **Attackers with access to the private cluster network.** The nodes cluster
-  over BEAM distribution on Fly's private 6PN segment (§5), which is trusted:
-  `RELEASE_COOKIE` guards against a node joining a cluster it was not meant to,
-  not against an attacker already on that network
-  (<https://www.erlang.org/doc/system/distributed.html>). Reports premised on
-  reaching the distribution port, or on observing inter-node traffic, are out
-  of model.
+  over BEAM distribution on Fly's private 6PN segment, which is trusted (§5).
+  `RELEASE_COOKIE` keeps a node out of a cluster it was not meant to join. It
+  does not stop an attacker who is already on that network
+  (<https://www.erlang.org/doc/system/distributed.html>). A report that
+  assumes reach to the distribution port, or sight of inter-node traffic, is
+  out of model.
 - **The developer tooling under `/dev/*`.** It lives in the `dev/` directory,
-  which `elixirc_paths/1` compiles **only** for `:dev` and `:test`, so
-  `VarselWeb.DevRouter`, its routes and the dev-nav component do not exist in
-  a production build at all. What those tools do is out of model; that they
-  are absent is the property.
-
-- **The mock login** (`/auth/user/mock/callback?role=…`) — a deliberate, total
-  authentication bypass that signs the caller in as a dummy user of any
-  requested role, **POC included**, with no credential. Where it exists it
-  **voids every §8 authorization property**. A compile-time `Mix.env/0` check
-  is what keeps it out of a production build (§5a); there is no runtime flag
-  and no configuration override.
-
-  Findings against its behaviour are `OUT-OF-MODEL: unsupported-component`. A
-  finding that a *production build declares it* is a build/deployment error
-  (§10), not a code defect. (`router.ex`, `user.ex`)
+  which `elixirc_paths/1` compiles only for `:dev` and `:test`. A production
+  build has no `VarselWeb.DevRouter`, none of its routes and no dev-nav
+  component (§5a). What those tools do is out of model.
+- **The mock login** (`/auth/user/mock/callback?role=…`). It signs the caller
+  in as a dummy user of any requested role, POC included, with no credential.
+  Where it exists, it voids every §8 authorization property. A compile-time
+  `Mix.env/0` check keeps it out of a production build (§5a). A finding
+  against its behaviour is `OUT-OF-MODEL: unsupported-component`. A finding
+  that a production build declares it is a build or deployment error (§10),
+  not a code defect. (`router.ex`, `user.ex`)
 - **The `cvelint` and `exgit` third-party tools themselves.** Varsel invokes
-  them; bugs *inside* them are upstream (see §6b). Varsel owns only how it
-  feeds them.
+  them. Bugs inside them are upstream (§6b). Varsel owns only how it feeds
+  them.
 - **Correctness of the CVE/OSV data content.** Whether a published advisory
-  is factually accurate or complete is an editorial/CNA-process matter, not a
-  security property of this software.
-- **Availability, and denial of service by request volume.** No uptime,
-  latency or throughput guarantee is made, and resisting volume-based DoS is
-  **not a goal of this application**. Request-rate defense belongs at the
-  platform edge. Varsel bounds what a *single*
-  operation can consume (§8) and nothing more: a report that some endpoint can
-  be called often enough to degrade the service is out of model, whatever the
-  endpoint. The one in-app exception, a daily cap on report submission below a
-  CNA role, is an abuse mitigation for a surface that stores rows — not the
-  start of a general rate-limiting posture (`P-INTAKE`).
+  is factually accurate or complete is an editorial matter of the CNA
+  process, not a security property of this software.
+- **Availability, and denial of service by request volume.** Varsel makes no
+  uptime, latency or throughput guarantee, and resisting volume-based DoS is
+  not a goal of this application. Request-rate defense belongs at the
+  platform edge. A report that an endpoint can be called often enough to
+  degrade the service is out of model, whatever the endpoint. Varsel bounds
+  only what a single operation can consume (`P-BOUNDS`). The one in-app
+  exception is a daily cap on report submission below a CNA role, an abuse
+  mitigation (`P-INTAKE`). `D-VOLUME` lists what has no limit.
 
 ---
 
