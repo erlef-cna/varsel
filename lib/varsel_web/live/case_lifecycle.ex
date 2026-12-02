@@ -335,17 +335,13 @@ defmodule VarselWeb.CaseLifecycle do
 
   defp lifecycle_action("recheck_drift"), do: {&Cases.recheck_case_drift/2, "Drift recheck queued."}
 
-  # The cases this one may merge into: open ones the actor can read, matched
-  # as the board search matches them.
+  # The cases this one may merge into, matched as the board search matches
+  # them.
   defp merge_search(socket, query, selected \\ nil) do
     ## -------------------------------------------------------------- components
     query = String.trim(query || "")
-    case_id = socket.assigns.case_record.id
 
-    base =
-      Case
-      |> Ash.Query.filter(id != ^case_id and state not in [:closed, :merged])
-      |> Ash.Query.limit(@merge_picker_limit + 1)
+    base = Ash.Query.limit(Case, @merge_picker_limit + 1)
 
     base =
       if query == "",
@@ -353,8 +349,12 @@ defmodule VarselWeb.CaseLifecycle do
         else: Ash.Query.filter(base, matches_query(query: ^String.downcase(query)))
 
     {cases, rest} =
-      [actor: socket.assigns.current_user, load: [:cve_id], query: base]
-      |> Cases.list_cases!()
+      socket.assigns.case_record.id
+      |> Cases.list_merge_targets!(
+        actor: socket.assigns.current_user,
+        load: [:cve_id],
+        query: base
+      )
       |> Enum.split(@merge_picker_limit)
 
     %{

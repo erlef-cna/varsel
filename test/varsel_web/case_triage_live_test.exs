@@ -10,6 +10,7 @@ defmodule VarselWeb.CaseTriageLiveTest do
   alias AshAuthentication.Plug.Helpers, as: AuthPlug
   alias Varsel.Cases
   alias Varsel.Fixtures
+  alias Varsel.Predisclosure
 
   defp log_in(conn, user) do
     conn
@@ -198,6 +199,30 @@ defmodule VarselWeb.CaseTriageLiveTest do
     assert_redirect(lv, ~p"/cases/#{target.id}")
     assert %{state: :merged, merged_into_id: merged_into_id} = reload(case_record)
     assert merged_into_id == target.id
+  end
+
+  test "the merge picker offers a supporter only the cases they work", %{
+    conn: conn,
+    poc: poc,
+    case: case_record
+  } do
+    supporter = Fixtures.register_user("case_triage_merge_supporter", :supporter)
+    Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+
+    worked = Fixtures.open_case(poc, %{title: "Worked finding"})
+    Cases.assign_case_user!(%{case_id: worked.id, user_id: supporter.id}, actor: poc)
+
+    list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+    Predisclosure.subscribe_to_predisclosure_list!(list.id, supporter.id, actor: poc)
+    shared = Fixtures.open_case(poc, %{title: "Shared finding"})
+    Cases.set_case_predisclosure_lists!(shared, [list.id], actor: poc)
+
+    {:ok, lv, _html} = conn |> log_in(supporter) |> live(~p"/cases/#{case_record.id}")
+
+    lv |> element("button[phx-value-modal=merge]") |> render_click()
+
+    assert has_element?(lv, ~s(#merge-target-picker input[value="#{worked.id}"]))
+    refute has_element?(lv, ~s(#merge-target-picker input[value="#{shared.id}"]))
   end
 
   test "the reporter withdraws, and decides nothing else", %{
