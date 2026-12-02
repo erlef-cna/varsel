@@ -381,7 +381,7 @@ moment. (`socket_disconnect.ex`, `disconnect_sockets.ex`, `graphql_socket.ex`)
    GitHub advisory the same way through `Case.submit_from_github_advisory`:
    the advisory is read from GitHub as them (§6), and the case opens with its
    title and linked to it, with no report.
-2a. **hex.pm report intake** — hex.pm (service token, no actor) →
+3. **hex.pm report intake** — hex.pm (service token, no actor) →
    `Case.submit_report_from_hex` → report, and a case in `:submitted` that gives the
    reporter and the maintainers hex.pm named access at once: an assignment
    for a handle someone here owns, a case invite (and its email) for any
@@ -389,21 +389,21 @@ moment. (`socket_disconnect.ex`, `disconnect_sockets.ex`, `graphql_socket.ex`)
    never signed up here**: the app's only store of personal data about
    non-users. (`P-CONTACT`; `hex_report_controller.ex`, `take_report.ex`,
    `admit_named_people.ex`)
-2b. **hex.pm erasure notice** — hex.pm (service token, no actor) →
+4. **hex.pm erasure notice** — hex.pm (service token, no actor) →
    `erase_hex_contact` → clears the address on the hex.pm case invites
    matching the username or address.
    (`hex_erasure_controller.ex`, `case_invite.ex`)
-2c. **Manual GitHub request** — POC prepares a request on the GitHub tab of
+5. **Manual GitHub request** — POC prepares a request on the GitHub tab of
    a case whose repository has no App installation → the POC's terminal
    fetches the body (`GET …/request`), sends it to GitHub with `gh api` as
    the POC's own GitHub account, and posts GitHub's answer (`POST …/result`)
    → the answer is stored on the case's `GitHubAdvisoryLink`, as the POC.
    Varsel itself makes no GitHub request for it.
    (`github_manual_controller.ex`, `record_answer.ex`)
-3. **Editorial** — POC/assigned-supporter → case + child rows (facts) →
+6. **Editorial** — POC/assigned-supporter → case + child rows (facts) →
    **render-time derivation clones `repo_url`** → rendered CNA container
    (`derivation.ex`, `git_repo.ex`).
-4. **Publish** — POC → `request_publish` → Oban worker → **MITRE CVE
+7. **Publish** — POC → `request_publish` → Oban worker → **MITRE CVE
    Services API** (outbound, authenticated with CNA API key)
    (`cve_record.ex`, `mitre_cve_api.ex`).
 
@@ -634,7 +634,7 @@ from controlling only its size.
 | `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | **Yes — any authenticated user** | Persisted (size-capped, and rate-capped for a role-less reporter — §8); triage UI (escaped, §6a/§8). The resulting notification emails are content-free (link only), so the payload never leaves the authenticated console. |
 | `Case.submit_report_from_hex` (`/api/hex/reports`) | `summary`, `description`, `package` | data + size | **Yes — whoever holds a configured signing key**, on behalf of a hex.pm user who is not authenticated here | Persisted whole in `report_json`; same triage UI and content-free notification emails as a web report. |
 | `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | **Yes — same** | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report, and a later hex sign-in with it makes that account the reporter. hex.pm asserts these people are real and their addresses verified; we store the assertion, not a verified fact (§7) |
-| `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | **Yes — whoever holds a configured signing key** | Clears `email` on every hex.pm invite matching either, cancelling an invite email not yet sent. Nothing else is written and nothing is returned, so a key holder can blank any hex.pm-named person's address and learns nothing (§10 7a) |
+| `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | **Yes — whoever holds a configured signing key** | Clears `email` on every hex.pm invite matching either, cancelling an invite email not yet sent. Nothing else is written and nothing is returned, so a key holder can blank any hex.pm-named person's address and learns nothing (§10 item 10) |
 | `Comment.post` | the mentions in `body` (`[@name](mention:<id>)`) | resource name | **Yes — POC / assigned user**, naming any account id | Name who gets a `:mentioned` notification. Only a POC or a user assigned to the case is notified, so a mention tells no one outside the case that it exists, and the notification is content-free like every other (`fan_out.ex`, `mentions.ex`) |
 | GitHub comment poll (`Comment.sync_from_github`) | the body, author login and URL of each comment on a linked advisory | data | **Yes — whoever may comment on that advisory at GitHub**, who need not have an account here | Stored as a case comment, length-bound (§8), and rendered through the comment sink of §6a. A new or changed comment raises a content-free notification to the case's people (`sync_comments.ex`) |
 | `Case.grant_access` / `CaseInvite.invite` | `email` | data | **Yes — POC / assigned supporter only** | One outbound invite email to that address, accepted only when the handle's provider lists no address for the account and refused when it lists a different one. One email per address per case (`resolve_contact.ex`) |
@@ -1397,31 +1397,31 @@ means the **CNA operator/deployer**, and — for the last item only — anyone
    (`VarselWeb.Plugs.ClientIp`) — a deployment fronted from a public address
    must name it in that plug's `:proxies`, or every request will be recorded
    as coming from the proxy.
-3a. **Set `PHX_HOST` to the public host name.** Sockets, OAuth tokens and
+4. **Set `PHX_HOST` to the public host name.** Sockets, OAuth tokens and
    the hex.pm intake audience are checked against it (§5a).
-3b. **Run the machines as one cluster.** Set `DNS_CLUSTER_QUERY` and one
+5. **Run the machines as one cluster.** Set `DNS_CLUSTER_QUERY` and one
    `RELEASE_COOKIE` for all of them. Revocation disconnects, the report rate
    limit and the hex.pm replay check reach only the nodes in the cluster
    (§5).
-4. **Keep every secret out of source and rotate on schedule**: the MITRE,
+6. **Keep every secret out of source and rotate on schedule**: the MITRE,
    GitHub, Hex.pm and SMTP credentials, `SECRET_KEY_BASE`,
    `TOKEN_SIGNING_SECRET`, `OAUTH2_SIGNING_SECRET` and `RELEASE_COOKIE`. All
    are environment secrets. `CLOAK_KEY` is one too, and it does not rotate
    without loss: the vault has one key and no retired key, so a new key makes
    the stored provider and installation tokens unreadable.
-5. **Grant the POC role deliberately.** POC is full publish authority. The
+7. **Grant the POC role deliberately.** POC is full publish authority. The
    first one is granted from a shell on the release
    (`bin/promote-to-poc <user-id>`), so whoever holds that access decides who
    starts with it; every later role is granted by a POC in the app.
    (`release.ex`, `user.ex`)
-6. **Treat `repo_url` on cases as a trusted-egress control:** only assign
+8. **Treat `repo_url` on cases as a trusted-egress control:** only assign
    supporters to cases you trust to set outbound clone targets. The app keeps
    that egress on public addresses and pins each clone to the address it
    checked (`P-EGRESS`), but any *public* host is allowed by design — so
    restrict which ones at the network layer if that matters (§9).
-7. **Do not publish from a non-production instance** expecting a sandbox —
+9. **Do not publish from a non-production instance** expecting a sandbox —
    the test MITRE endpoint is real staging (§9).
-7a. **Pin `HEX_INTAKE_JWKS` to hex.pm's public keys, and nothing else.** The
+10. **Pin `HEX_INTAKE_JWKS` to hex.pm's public keys, and nothing else.** The
    key set is the only thing separating a real submission from a forged one,
    and it is trusted absolutely: any key in it can create reports naming
    arbitrary people, and clear the contact details of anyone hex.pm named. Unset means the endpoint accepts nothing, which is the
@@ -1429,14 +1429,14 @@ means the **CNA operator/deployer**, and — for the last item only — anyone
    key-discovery endpoint today, so a key change there is a coordinated
    config change here. hex.pm must also be pointed at the same URL this
    deployment serves, since the token's audience is checked against it.
-7b. **Keep `HEX_SIGNING_KEY` to this deployment, and pin only its public
+11. **Keep `HEX_SIGNING_KEY` to this deployment, and pin only its public
    half at hex.pm.** hex.pm answers any request signed with that key with
    the primary email address of the named account, hidden or not, so whoever
    holds the key can ask for any hex.pm user's address. Unset means the
-   lookup fails closed. Rotation is manual on both sides, as for 7a:
+   lookup fails closed. Rotation is manual on both sides, as for item 10:
    `mix generate_hex_service_key` makes a pair, and the public half goes
    into hex.pm's pinned set under a new `kid` before the old one leaves it.
-8. **API consumers: escape the markdown and HTML fields before rendering
+12. **API consumers: escape the markdown and HTML fields before rendering
    them.** The JSON API serves stored author content as written; Varsel
    sanitizes at its own render sinks, not at rest (§9).
 
