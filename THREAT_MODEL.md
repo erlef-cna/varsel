@@ -900,394 +900,471 @@ There is no plugin author actor (no plugin surface) and no co-tenant actor
 
 ## 8. Security properties the project provides
 
-Stated as a delta from the BEAM/Ash baseline (memory safety, type checking,
-and default-deny authorization are runtime/framework-provided and not
-restated as Varsel claims). Every property below is claimed for a **default
-build** (`MIX_ENV=prod`) — a build that ships the mock login (§5a) provides
-none of the authorization properties, by construction rather than by defect.
+These properties are a delta from the BEAM/Ash baseline. The runtime and the
+framework provide memory safety, type checking and default-deny
+authorization, and this section does not restate them as Varsel claims. Every
+property is claimed for a default build (`MIX_ENV=prod`). A build that ships
+the mock login (§5a) provides none of the authorization properties.
 
-1. **`P-AUTHZ`. Role-scoped authorization on every resource.**
-   Every action on a resource with an authorizer is policy-gated, and §4
-   names the two kinds of resource without one; the caller roles in §2 hold.
-   Nothing
-   runs with `authorize?: false`: outside `test/` and `dev/` the flag is
-   banned by the `AshCredo.Check.Warning.AuthorizeFalse` credo check
-   (`.credo.exs`), and app code carries no use of it. Internal operations
-   run as the `Varsel.Service` actors the policies name (§4). Internal
-   system operations that legitimately bypass the actor's policy do so through
-   a bypass the actor cannot reach — the `AshObanInteraction` bypass for Oban
-   jobs (a caller cannot forge the `ash_oban?` context) or an `accessing_from`
-   policy for rows only ever written as an expression of their owning
-   resource's relationship. The internal writer stamps that provenance in the
-   changeset context, which no caller-supplied input reaches — the catalog
-   join tables and the notification-email reconcile authorize this way, and
-   carry no Oban bypass at all. Three more mechanisms admit a system or a
-   code path. The AshAuthentication bypass covers the library's own calls on
-   the account, token and OAuth resources. A `signal_in` check admits the
-   listener of a named signal, which runs as the actor of the action that
-   emitted it. A stamp in the private changeset context, next to an actor
-   rule, admits one nested step of an action that the actor may run.
-   - *Violation symptom:* an actor performs an action, or reads a row/field,
-     §2 forbids (e.g. a supporter approves a case, an anonymous
-     client reads a `draft` CVE, a non-POC reads another user's email).
-   - *Tier:* `security-critical` (auth bypass / privilege escalation for
-     writes and lifecycle, information disclosure for cross-actor reads).
-   - (all `policies do` blocks)
+**`P-AUTHZ`. Role-scoped authorization on every resource.**
 
-2. **`P-PUBLISH`. Publish authority is POC-only and cannot be reached below POC.**
-   Only a POC can move a CVE toward MITRE (`request_publish`, `update`,
-   `reject`), publish the enrichment of an upstream CVE
-   (`publish_enrichment`), or move a case toward publication (`approve`,
-   `publish`). Only a POC can push a fresh render of a published case
-   (`republish`). It stays `:published` and skips review, so a POC can
-   update the published record without a new approval. The Oban worker
-   actions that actually call MITRE (`:publish`, `:push_update`,
-   `mark_published`) are reachable *only* through the AshOban bypass — never
-   from a request.
-   - *Violation symptom:* a non-POC causes a write to MITRE or publishes an
-     enrichment, or an un-approved case reaches `publishing`.
-   - *Tier:* `security-critical`.
-   - (`cve_record.ex`, `case.ex`)
+Every action on a resource with an authorizer is policy-gated, and the caller
+roles in §2 hold. §4 names the two kinds of resource without an authorizer.
+Nothing runs with `authorize?: false`. Outside `test/` and `dev/`, the
+`AshCredo.Check.Warning.AuthorizeFalse` credo check bans the flag
+(`.credo.exs`), and app code carries no use of it. Internal operations run as
+the `Varsel.Service` actors that the policies name (§4).
 
-3. **`P-CVE-ID`. A CVE ID is taken once, and only while the case can still use it.**
-   `assign_cve_id` refuses a case that already holds an ID and one that is
-   published or closed, so a reserved identifier cannot be silently consumed
-   by a case that has no further use for it. The rule is an action validation
-   rather than a precondition inside the change that performs the assignment,
-   which is what makes it hold for every caller — the console, GraphQL, MCP —
-   and not only the one that happens to hide the button *(maintainer,
-   2026-07)*.
-   The assignment also binds to the current row: the reservation's transition
-   and the case link commit or roll back as one transaction, and a write from
-   a stale copy of the case fails (§4) without consuming the reservation — a
-   reserved ID cannot be orphaned out of the pool by a lost race.
-   The reverse holds too: closing a case returns its drafted ID to the pool
-   unless the POC rejects it, and a POC returns a drafted ID by hand only
-   when no case holds it.
-   - *Violation symptom:* a reserved ID is attached to a published or closed
-     case, a second ID replaces one already assigned, a failed assignment
-     leaves a reservation outside the pool, or an open case loses its ID to
-     the pool.
-   - *Tier:* `correctness-only` (identifier waste and a misleading record,
-     not a disclosure).
-   - (`case.ex`, `cve_id_assignable.ex`, `assign_cve_record.ex`,
-     `cve_record.ex`, `handle_cve_record_on_close.ex`)
+An internal system operation that bypasses the actor's policy does so through
+a bypass the actor cannot reach:
 
-4. **`P-USER-PII`. Field-level PII redaction on `User`.**
-   A non-POC who reaches a `User` row through a permitted relationship sees
-   the attribution fields — `:name`, `:github_username`, `:hex_username`,
-   `:display_name`, `:avatar_url`, `:credit_name`, `:credit_organization`
-   and `:credit_display_name`; `:notification_email`, `:identity_emails`,
-   `:role` and the notification settings are POC-or-self. Usernames, the picture and the credit the user
-   asked for are public attribution (a credit renders them), the addresses
-   and the role are not. Note the avatar can confirm a *guessed* address for
-   an account with no linked GitHub, which is accepted (§9). This is the
-   second of two
-   layers: the row-level read policy already removes users the actor may not
-   see, so a non-POC listing users directly gets an empty result rather than
-   redacted rows.
-   - *Violation symptom:* a non-POC reads another user's address or role.
-   - *Tier:* `security-critical`.
-   - (`user.ex`)
+- The `AshObanInteraction` bypass, for Oban jobs. A caller cannot forge the
+  `ash_oban?` context.
+- An `accessing_from` policy, for rows only ever written as an expression of
+  their owning resource's relationship. The internal writer stamps that
+  provenance in the changeset context, which no caller-supplied input
+  reaches. The catalog join tables and the notification-email reconcile
+  authorize this way and carry no Oban bypass.
 
-5. **`P-CASE-ACCESS`. Case content is confined to the people on the case, and writing it
-   additionally needs a role.**
-   Reading a case and all its child rows requires POC, a `CaseAssignment` for
-   that case, or a subscription to a pre-disclosure list that holds it.
-   *Editing* it requires POC or a supporter who is assigned — a user with no
-   role, and anyone who sees the case only through a list, may propose,
-   comment and react but never write directly, and never resolve a proposal.
-   Only a POC creates a list or a subscription, puts a case on a list, or
-   writes a selector list's patterns. Only a POC or a supporter assigned to
-   the case adds a person to it. Intake is the other way onto a case: a
-   report's submitter is assigned to the case it opens, and the people that
-   hex.pm names on a report get access to that case. So no one grants
-   themselves any of these rights on a case that exists.
-   - *Violation symptom:* a supporter reads or edits a case they are neither
-     assigned to nor subscribed to through a list; a role-less user or a list
-     subscriber edits a case, accepts a proposal, or gains access to a case
-     no assignment or list of theirs covers.
-   - *Tier:* `security-critical` (unpublished advisory content is embargoed).
-   - (`case.ex`, `case_assignment.ex`, `proposal.ex`, `predisclosure/`)
+Three more mechanisms admit a system or a code path. The AshAuthentication
+bypass covers the library's own calls on the account, token and OAuth
+resources. A `signal_in` check admits the listener of a named signal, which
+runs as the actor of the action that emitted it. A stamp in the private
+changeset context, next to an actor rule, admits one nested step of an action
+that the actor may run.
 
-6. **`P-OAUTH-AUD`. OAuth separation between surfaces.**
-   MCP and GraphQL are two protected resources (RFC 8707), `<host>/mcp` and
-   `<host>/gql`. Each scope belongs to one resource, so the server issues no
-   grant that spans both. An access token names its resource in `aud`. A
-   surface refuses a token for the other resource with `401`, and a token
-   without its scope (`mcp` or `gql`) with `403 insufficient_scope`. The
-   websocket `/ws/gql` applies both checks too (§4). API keys are first-party
-   credentials and carry the user's own authority, so these checks apply to
-   delegated grants alone. A session token is not accepted as a bearer on
-   `/gql`, `/ws/gql` or `/mcp`. A token never exceeds the underlying user's role.
-   - *Violation symptom:* a token issued for one surface is accepted on the
-     other, or one grant covers both surfaces.
-   - *Tier:* `security-critical`.
-   - (`oauth2_server.ex`, `oauth_bearer_auth.ex`, `graphql_socket.ex`)
+- *Violation symptom:* an actor performs an action, or reads a row or field,
+  that §2 forbids. Examples: a supporter approves a case, an anonymous client
+  reads a `draft` CVE, a non-POC reads another user's email.
+- *Tier:* `security-critical` (auth bypass / privilege escalation for writes
+  and lifecycle, information disclosure for cross-actor reads).
 
-7. **`P-SECRETS`. API keys and tokens stored hashed / redacted.**
-   Only a SHA-256 hash of an API key is persisted; the plaintext is shown
-   once. Token `jti` and key hashes are `sensitive?`; error redaction is on
-   (`redact_sensitive_values_in_errors?: true`). Phoenix filters a logged
-   parameter whose name contains `password`, `token`, `api_key`, `secret`,
-   `code` or `assertion`. One part of the log is outside this property: the
-   crash report that the runtime writes for a failed process can carry the
-   argument values of the failing call.
-   - *Violation symptom:* a recoverable key/secret appears in the DB, a log,
-     or an error response.
-   - *Tier:* `security-critical`.
-   - (`api_key.ex`, `token.ex`, `config.exs`)
+(all `policies do` blocks)
 
-8. **`P-SESSIONS`. A user sees and ends their own sessions, and only their own.**
-   `/settings/account` lists the account's unexpired sign-in tokens and
-   revokes them individually or all but the current one. The `:list_sessions`
-   policy compares the requested subject to the actor's id, so a POC reaches
-   another user's sessions no more than a stranger does. Revocation flips the
-   stored row's purpose, which the session lookup then rejects. The session
-   making the request is shown but never revocable, hand-made events
-   included.
-   **Where this one is enforced is the exception to §4.** Revocation runs
-   through AshAuthentication's own token action, which takes a `jti` and
-   revokes it; on `Token` only the AshAuthentication bypass matches that
-   action, so no policy narrows it. What scopes it to the caller is the
-   account page, which refuses any `jti` absent from the strictly-scoped list
-   it just read. Five places revoke, and none takes a `jti` from a caller
-   unchecked: the account page (checked as above), sign-out (the jti of the
-   session making the request), account deletion and account merge (every
-   token of the account that goes away; only an operator at the release
-   console merges accounts), and the manual GitHub request's answer step (the
-   request's own one-time token, §4).
-   None is exposed over GraphQL, MCP or the JSON API. So a triager checking
-   this property reads those call sites rather than a policy, and any *new*
-   caller of `revoke_jti` would have to bring its own check.
-   Signing out revokes the token rather than only clearing the cookie.
-   **Revoking also closes the LiveViews that token opened.** A mounted
-   LiveView holds the actor it resolved at mount and would keep acting as it
-   until the page navigated or reconnected, so revocation broadcasts a
-   disconnect to the socket named after the token, and the socket closes. This
-   covers every caller that revokes a session token.
-   Each row records the user agent and IP it was created from — **personal
-   data**, readable by its owner alone. The row is kept until the token
-   expires and the expunger deletes it. An account deletion revokes the
-   account's tokens and does not delete their rows sooner. The audit trail
-   (§4) does not record these details. The user agent is a client string
-   and claims nothing verifiable. The address is resolved from
-   `x-forwarded-for` only when the peer is a trusted proxy
-   (`VarselWeb.Plugs.ClientIp`); a caller reaching the endpoint directly is
-   recorded by its own address, whatever it puts in the header. `RemoteIp`
-   alone would not do this — it classifies the forwarded addresses and never
-   the peer.
-   - *Violation symptom:* one user lists or revokes another's sessions; a
-     revoked token still authenticates; a LiveView open under a revoked token
-     keeps acting for it; sign-in details readable by anyone but their owner.
-   - *Tier:* `security-critical` (session-fixation-adjacent / PII disclosure).
-   - (`token.ex`, `auth_controller.ex`, `revoke_tokens.ex`,
-     `sign_in_details.ex`, `record_sign_in_details.ex`, `client_ip.ex`,
-     `account_settings_live.ex`)
+**`P-PUBLISH`. Publish authority is POC-only.**
 
-9. **`P-RENDER`. Stored-content rendering is sanitized before display.**
-   Every markdown/HTML render sink — case/report markdown
-   (`Markdown.to_html`/`to_display_html`), CVE-record prose
-   (`cve_view.ex` `markdown/1`), and imported `supportingMedia` HTML
-   (`MDExNative.Ammonia.safe_html/1`) — passes through the ammonia allow-list
-   before `raw/1`, stripping scripts, event handlers, dangerous URLs and
-   author-supplied `class` and `style` while keeping safe author HTML. The
-   strict app-wide CSP
-   (`script-src 'self'`, no `unsafe-inline`) is an independent second layer.
-   One `raw/1` sink is outside that pass: `code_block/1`, whose highlighter
-   escapes its input (§6a).
-   - *Violation symptom:* stored XSS — content executes script in a viewer's
-     session — or stored content draws its own layout over the page.
-   - *Tier:* `security-critical`.
-   - (`markdown.ex`, `cve_view.ex`, `config.exs`)
+Only a POC can:
 
-   **`P-XML`. The XML surfaces are structurally safe.** The Atom and RSS feeds and the
-   sitemap are built as an XML tree and handed to an encoder (`Saxy`); no
-   markup is concatenated anywhere in them. Every value lands as a text node
-   or an attribute and is escaped by construction, so neither an advisory
-   title nor a summary can close a tag or open an attribute. Their links are
-   `~p` routes resolved against the endpoint, so nothing from the request
-   reaches either document.
-   - *Violation symptom:* a value from a record or a request appears as
-     markup in a feed or the sitemap, or either document fails to parse.
-   - *Tier:* `security-critical` (XML injection into a syndicated document).
-   - (`feed_controller.ex`, `sitemap_controller.ex`)
+- move a CVE toward MITRE (`request_publish`, `update`, `reject`),
+- publish the enrichment of an upstream CVE (`publish_enrichment`),
+- move a case toward publication (`approve`, `publish`),
+- push a fresh render of a published case (`republish`). The case stays
+  `:published` and skips review, so a POC can update the published record
+  without a new approval.
 
-10. **`P-INTAKE`. Report intake is size-bounded, and rate-bounded below any CNA role.**
-   `report_json` is capped at a configurable serialized size; an oversized
-   payload is rejected before persistence. A reporter with **no role**
-   (`role == nil` — what every fresh sign-up is) additionally gets a daily
-   submission allowance, counted per user (both values in the resource-bound
-   table below).
-   The size cap sits on the report's only create, `:intake`, which both
-   intake actions on `Varsel.Cases.Case` reach. The rate limit sits on
-   `:submit_report` itself, so the form, GraphQL and MCP all draw from the
-   same budget, and `:submit_from_github_advisory` draws from it too; POCs
-   and supporters are deliberately exempt. The counter is ETS (`Varsel.Hammer`), replicated across the cluster
-   over PubSub: it resets on restart/deploy, and because replication is
-   asynchronous, concurrent hits on different nodes can each be allowed before
-   the other's broadcast lands.
-   The rate cap is an **abuse mitigation, not a guarantee**: what is claimed
-   is that the size check runs on every path into report intake and the rate
-   check on both paths open to a user, not that the counter is exact. The
-   hex.pm path has no rate check. A submission slipping past the cap — after a restart
-   cleared the counters, or by racing two nodes — is not by itself a
-   vulnerability, and report volume as a route to denial of service is out of
-   scope entirely (§3).
-   - *Violation symptom:* an oversized `report_json` is persisted, or a
-     role-less reporter submits past the cap by a route that skips it — a
-     surface reaching report intake without the checks, not a counter reset.
-   - *Tier:* `security-critical` (storage).
-   - (`report_json_size.ex`, `rate_limit_reports.ex`, `hammer.ex`)
+The Oban worker actions that call MITRE (`:publish`, `:push_update`,
+`mark_published`) are reachable only through the AshOban bypass, never from a
+request.
 
-11. **`P-CONTACT`. Contact details a report names are visible to POCs only.**
-   A report opens a case, and the people it names are on it from the start.
-   Everyone on the case sees the others' names and provider handles, as on
-   any case. A case invite's `email` is a POC-only field: anyone else on the
-   case reads the invite and its email status, never the address. A case
-   that closes or merges before acceptance withdraws its invites, and their
-   addresses with them.
-   Only the sending system's own actor names people at intake. A reporter who
-   could name them would grant case access by submitting.
-   - *Violation symptom:* a non-POC reads a `case_invites.email` value, or a
-     caller names people through `:submit_report`.
-   - *Tier:* `security-critical` (third-party PII disclosure).
-   - (`case_invite.ex`, `take_report.ex`)
+- *Violation symptom:* a non-POC causes a write to MITRE or publishes an
+  enrichment, or an un-approved case reaches `publishing`.
+- *Tier:* `security-critical`.
 
-12. **`P-BROWSER`. CSRF / clickjacking / cross-origin hardening on the browser surface.**
-   `protect_from_forgery` on browser pipelines; `x-frame-options: DENY` +
-   `frame-ancestors 'none'`; `permissions-policy`, COOP `same-origin`, CORP
-   `same-site` (dropped only for the public JSON/feed data by design).
-   - *Violation symptom:* a cross-site POST is accepted, the app is framed,
-     or a private response is fetched cross-origin.
-   - *Tier:* `security-critical`.
-   - (`router.ex`, `security_headers.ex`, `public_resource.ex`)
+(`cve_record.ex`, `case.ex`)
 
-13. **`P-EGRESS`. Git egress reaches only a public address, at the moment it connects.**
-   A `repo_url` is constrained to `https://` and to a host that resolves
-   publicly. The clone re-resolves immediately before connecting and **pins to
-   what that lookup returned**, so there is no window between the check and the
-   connection for DNS to answer differently. Redirects stay off, so there is no
-   later hop to re-resolve. The incremental refresh a live derivation server
-   can run fetches over the same transport its clone pinned, so it connects to
-   the address that was checked — it never resolves on its own. Pinning does
-   not weaken TLS: the hostname is still the name the certificate must match.
-   An address that carries an IPv4 one inside it — IPv4-mapped,
-   IPv4-compatible, 6to4, NAT64 — is judged by the address it carries, since
-   those prefixes are globally routable while the address inside need not be.
-   - *Violation symptom:* a clone connects to a loopback, RFC 1918, or other
-     non-public address; or a pinned request accepts a certificate that does
-     not match the named host.
-   - *Tier:* `security-critical` (server-side request forgery).
-   - *Bound:* the privilege to set `repo_url` is POC or assigned supporter
-     (§4), and the host may still be any *public* one — that is deliberate
-     (§9).
-   - (`pinned_transport.ex`, `git_repo.ex`, `uri.ex`, `private_address.ex`)
+**`P-CVE-ID`. A CVE ID is taken once, and only while the case can still use it.**
 
-14. **`P-NO-SHELL`. Nothing a caller supplies reaches a shell.** The only subprocess is
-   `cvelint`, executed directly with a fixed argument list; the record itself
-   is written to its stdin, so no caller-supplied value is ever interpreted by
-   a shell or used to build a path.
-   - *Violation symptom:* a caller-supplied string is interpreted by the
-     shell, or reaches the subprocess as an argument rather than on stdin.
-   - *Tier:* `security-critical` (command execution).
-   - (`cvelint.ex`)
+`assign_cve_id` refuses a case that already holds an ID, and a case that is
+published or closed. A reserved identifier therefore cannot be silently
+consumed by a case that has no further use for it. The rule is an action
+validation, so it holds for every caller: the console, GraphQL and MCP
+*(maintainer, 2026-07)*.
 
-15. **`P-IDENTITY`. One provider cannot take over an account made with another.**
-   An identity is matched on `(strategy, sub)` and never on an email address.
-   A sign-in whose identity is unknown, but whose address another account's
-   identity already reports, is **refused** rather than merged — and a
-   database exclusion constraint enforces the same rule, so two concurrent
-   callbacks cannot race past the check. During a link, an identity another
-   account already owns is refused as well. The last provider on an account
-   cannot be unlinked, since providers are the only way in.
-   - *Violation symptom:* signing in with provider B lands in an account
-     created with provider A, or a link moves an identity between accounts.
-   - *Tier:* `security-critical` (account takeover).
-   - *Bound:* this rests on the provider's `sub` being stable and
-     non-reusable — for Hex.pm, on it offering no rename (§7).
-   - (`resolve_oauth_identity.ex`, `user_identity.ex`)
+The assignment also binds to the current row. The reservation's transition
+and the case link commit or roll back as one transaction. A write from a
+stale copy of the case fails (§4) without consuming the reservation, so a
+lost race cannot orphan a reserved ID out of the pool.
 
-16. **`P-EDIT-STATE`. Editorial state binds to the database row, not a caller's snapshot.**
-   Case content may change only in `:submitted`, `:triage`, `:draft` and
-   `:review`, or in `:approved` by a POC, and the freeze is a policy that reads the stored state — on the
-   case and on every child row — so nothing past `:approved` changes without a
-   reopen. The record rendered from that content is not frozen: a
-   `republish` publishes the current render of unchanged content, and a
-   change to the rendering code can change its substance, the affected
-   versions included. Its only affordance sits beside the diff to the
-   published record (`case_record_live.ex`).
-   Every update on the three state-machine resources carries the optimistic
-   lock described in §4, apart from the six `Case` updates that §4 names: a write from a snapshot the database has moved past
-   is refused and rolls back whole, so no lifecycle decision or content edit
-   can silently overwrite a newer row. Transitions validate against the
-   stored row as well.
-   - *Violation symptom:* a non-POC changes an approved case, content changes
-     past `:approved` without a reopen, or a write from a stale snapshot lands
-     over a newer row.
-   - *Tier:* `security-critical` (integrity of the record behind a published
-     advisory — review evidence and published content must not diverge).
-   - *Bound:* enforcement is per-write against the current row. A child-row
-     write racing the case's approval inside the same check-to-commit window
-     (milliseconds, two legitimate collaborators) can still land after it;
-     that residue is accepted.
-   - (`case.ex`, the case child resources' freeze policies, `cve_record.ex`,
-     `proposal.ex`)
+Closing a case returns its drafted ID to the pool unless the POC rejects it.
+A POC returns a drafted ID by hand only when no case holds it.
 
-17. **`P-IMPORT`. The scheduled MITRE import cannot overwrite local in-flight work.**
-   The catalog sweep writes only rows that are absent locally or sit in
-   `:reserved`, `:withheld` or `:published`; rows in `:draft`, `:publishing`,
-   `:pending_update` or `:rejected` are never touched. The condition rides
-   inside the database upsert itself, so it holds even against a row that
-   enters a protected state mid-sweep. A queued local amendment therefore
-   survives the sweep, and a wrongly re-`:published` row cannot falsely
-   advance a case out of its publish handoff.
-   `:withheld` is writable on purpose: the hold means the ID will be published
-   by another system on the same MITRE pool, so an imported record is the
-   expected end of it, not a clash. Nothing local is lost — a withheld row
-   holds no editorial work.
-   - *Violation symptom:* an import replaces the state or `cve_json` of a row
-     in a protected state.
-   - *Tier:* `security-critical` (silent loss of accepted editorial work).
-   - (`cve_record.ex`)
+- *Violation symptom:* a reserved ID is attached to a published or closed
+  case, a second ID replaces one already assigned, a failed assignment leaves
+  a reservation outside the pool, or an open case loses its ID to the pool.
+- *Tier:* `correctness-only` (identifier waste and a misleading record, not a
+  disclosure).
 
-18. **`P-RETURN`. Sign-in only ever returns to a path on this site.**
-   A `?return_to=` on a sign-in page is parked in the session and spent as a
-   redirect once the provider hands the user back. The value is attacker-set —
-   anyone can send a crafted sign-in link — so it must be an absolute path
-   under **both** specs that will read it: RFC 3986, which Elixir's `URI`
-   implements, and the WHATWG URL standard, which the navigating browser
-   implements. The two disagree about what names a host, so a value only
-   counts as a path when neither can read an origin out of it. A value that
-   fails is dropped rather than corrected, leaving the default `~p"/"`. Only
-   the ways *in* may set it, so `/sign-out?return_to=` cannot. The OAuth
-   consent flow is a second writer of the same session key: when it sends a
-   caller to sign in, it parks the path and query of its own
-   `/oauth/authorize` request (`ConsentRouter`).
-   - *Violation symptom:* signing in redirects to another origin, or a header
-     is split by a CR/LF in the value.
-   - *Tier:* `security-critical` (open redirect — phishing and OAuth-flow abuse).
-   - (`return_path.ex`, `sign_in_path.ex`, `auth_controller.ex`)
+(`case.ex`, `cve_id_assignable.ex`, `assign_cve_record.ex`, `cve_record.ex`,
+`handle_cve_record_on_close.ex`)
 
-19. **`P-MAIL`. Email carries no case content, and a notification goes only to an attested address.**
-   A notification email holds the event kind and a link to the authenticated
-   console. An invite email holds the invited handle and a sign-in link. A
-   user's notification address is one that a linked identity reports. An
-   identity change that leaves it unattested moves it to an address a
-   remaining identity reports, or clears it (§7). Such a change is a provider
-   that reports a new address, or an unlink.
-   - *Violation symptom:* an email contains case or report content, or a
-     notification goes to an address that no linked identity of the account
-     reports.
-   - *Tier:* `security-critical` (disclosure of embargoed content, or mail to
-     a stranger).
-   - (`emails.ex`, `reconcile_user_notification_email.ex`)
+**`P-USER-PII`. Field-level PII redaction on `User`.**
 
-**`P-BOUNDS`. Resource bound — the one quantified line.** Each guardrail below bounds a
-*single* operation. None bounds how many operations an actor starts, which is
-disclaimed in §9. These are the current values, and they are tuning knobs: a
-report turns on a bound being *absent or ineffective*, not on its exact
-number.
+A non-POC who reaches a `User` row through a permitted relationship sees the
+attribution fields: `:name`, `:github_username`, `:hex_username`,
+`:display_name`, `:avatar_url`, `:credit_name`, `:credit_organization` and
+`:credit_display_name`. Usernames, the picture and the credit the user asked
+for are public attribution: a credit renders them. `:notification_email`,
+`:identity_emails`, `:role` and the notification settings are POC-or-self.
+The avatar can confirm a guessed address for an account with no linked GitHub
+(`D-AVATAR`).
+
+This is the second of two layers. The row-level read policy already removes
+users the actor may not see, so a non-POC who lists users directly gets an
+empty result, not redacted rows.
+
+- *Violation symptom:* a non-POC reads another user's address or role.
+- *Tier:* `security-critical`.
+
+(`user.ex`)
+
+**`P-CASE-ACCESS`. Case content is confined to the people on the case, and writing it additionally needs a role.**
+
+Reading a case and all its child rows requires POC, a `CaseAssignment` for
+that case, or a subscription to a pre-disclosure list that holds it. Editing
+it requires POC or a supporter who is assigned. A user with no role, and
+anyone who sees the case only through a list, may propose, comment and react.
+They never write directly and never resolve a proposal.
+
+Only a POC creates a list or a subscription, puts a case on a list, or writes
+a selector list's patterns. Only a POC or a supporter assigned to the case
+adds a person to it. Intake is the other way onto a case: a report's
+submitter is assigned to the case it opens, and the people that hex.pm names
+on a report get access to that case. So no one grants themselves any of these
+rights on a case that exists.
+
+- *Violation symptom:* a supporter reads or edits a case they are neither
+  assigned to nor subscribed to through a list. Or a role-less user or a list
+  subscriber edits a case, accepts a proposal, or gains access to a case no
+  assignment or list of theirs covers.
+- *Tier:* `security-critical` (unpublished advisory content is embargoed).
+
+(`case.ex`, `case_assignment.ex`, `proposal.ex`, `predisclosure/`)
+
+**`P-OAUTH-AUD`. OAuth separation between surfaces.**
+
+MCP and GraphQL are two protected resources (RFC 8707), `<host>/mcp` and
+`<host>/gql`. Each scope belongs to one resource, so the server issues no
+grant that spans both. An access token names its resource in `aud`. A surface
+refuses a token for the other resource with `401`, and a token without its
+scope (`mcp` or `gql`) with `403 insufficient_scope`. The websocket `/ws/gql`
+applies both checks too (§4). API keys are first-party credentials and carry
+the user's own authority, so these checks apply to delegated grants alone. A
+session token is not accepted as a bearer on `/gql`, `/ws/gql` or `/mcp`. A
+token never exceeds the underlying user's role.
+
+- *Violation symptom:* a token issued for one surface is accepted on the
+  other, or one grant covers both surfaces.
+- *Tier:* `security-critical`.
+
+(`oauth2_server.ex`, `oauth_bearer_auth.ex`, `graphql_socket.ex`)
+
+**`P-SECRETS`. API keys and tokens are stored hashed or redacted.**
+
+Only a SHA-256 hash of an API key is persisted, and the plaintext is shown
+once. Token `jti` and key hashes are `sensitive?`. Error redaction is on
+(`redact_sensitive_values_in_errors?: true`). Phoenix filters a logged
+parameter whose name contains `password`, `token`, `api_key`, `secret`,
+`code` or `assertion`. One part of the log is outside this property: the
+crash report that the runtime writes for a failed process can carry the
+argument values of the failing call.
+
+- *Violation symptom:* a recoverable key or secret appears in the DB, a log,
+  or an error response.
+- *Tier:* `security-critical`.
+
+(`api_key.ex`, `token.ex`, `config.exs`)
+
+**`P-SESSIONS`. A user sees and ends their own sessions, and only their own.**
+
+`/settings/account` lists the account's unexpired sign-in tokens and revokes
+them individually or all but the current one. The `:list_sessions` policy
+compares the requested subject to the actor's id, so a POC reaches another
+user's sessions no more than a stranger does. Revocation flips the stored
+row's purpose, which the session lookup then rejects. The session making the
+request is shown but never revocable, hand-made events included. Signing out
+revokes the token. It does not only clear the cookie.
+
+**Where this one is enforced is the exception to §4.** Revocation runs
+through AshAuthentication's own token action, which takes a `jti` and revokes
+it. On `Token` only the AshAuthentication bypass matches that action, so no
+policy narrows it. The account page scopes it to the caller: the page refuses
+any `jti` absent from the strictly-scoped list it just read. Five places
+revoke, and none takes a `jti` from a caller unchecked:
+
+- the account page, checked as above,
+- sign-out, with the jti of the session making the request,
+- account deletion and account merge, with every token of the account that
+  goes away (only an operator at the release console merges accounts),
+- the manual GitHub request's answer step, with the request's own one-time
+  token (§4).
+
+None is exposed over GraphQL, MCP or the JSON API. A triager who checks this
+property reads those call sites, not a policy. Any new caller of `revoke_jti`
+would have to bring its own check.
+
+**Revoking also closes the LiveViews that token opened.** A mounted LiveView
+holds the actor it resolved at mount, and would keep acting as it until the
+page navigated or reconnected. Revocation therefore broadcasts a disconnect
+to the socket named after the token, and the socket closes. This covers every
+caller that revokes a session token.
+
+Each row records the user agent and IP it was created from. These are
+personal data, readable by their owner alone. The row is kept until the token
+expires and the expunger deletes it. An account deletion revokes the
+account's tokens and does not delete their rows sooner. The audit trail (§4)
+does not record these details. The user agent is a client string and claims
+nothing verifiable. The address is resolved from `x-forwarded-for` only when
+the peer is a trusted proxy (`VarselWeb.Plugs.ClientIp`). A caller that
+reaches the endpoint directly is recorded by its own address, whatever it
+puts in the header.
+
+- *Violation symptom:* one user lists or revokes another's sessions. A
+  revoked token still authenticates. A LiveView open under a revoked token
+  keeps acting for it. Sign-in details are readable by anyone but their
+  owner.
+- *Tier:* `security-critical` (session-fixation-adjacent / PII disclosure).
+
+(`token.ex`, `auth_controller.ex`, `revoke_tokens.ex`, `sign_in_details.ex`,
+`record_sign_in_details.ex`, `client_ip.ex`, `account_settings_live.ex`)
+
+**`P-RENDER`. Stored-content rendering is sanitized before display.**
+
+Every markdown/HTML render sink passes through the ammonia allow-list before
+`raw/1`:
+
+- case and report markdown (`Markdown.to_html`/`to_display_html`),
+- CVE-record prose (`cve_view.ex` `markdown/1`),
+- imported `supportingMedia` HTML (`MDExNative.Ammonia.safe_html/1`).
+
+The pass strips scripts, event handlers, dangerous URLs and author-supplied
+`class` and `style`, and keeps safe author HTML. The strict app-wide CSP
+(`script-src 'self'`, no `unsafe-inline`) is an independent second layer
+(§6a). One `raw/1` sink is outside that pass: `code_block/1`, whose
+highlighter escapes its input (§6a).
+
+- *Violation symptom:* stored XSS, where content executes script in a
+  viewer's session, or stored content draws its own layout over the page.
+- *Tier:* `security-critical`.
+
+(`markdown.ex`, `cve_view.ex`, `config.exs`)
+
+**`P-XML`. The XML surfaces are structurally safe.**
+
+The Atom and RSS feeds and the sitemap are built as an XML tree and handed to
+an encoder (`Saxy`). No markup is concatenated anywhere in them. Every value
+lands as a text node or an attribute and is escaped by construction, so
+neither an advisory title nor a summary can close a tag or open an attribute.
+Their links are `~p` routes resolved against the endpoint, so nothing from
+the request reaches either document.
+
+- *Violation symptom:* a value from a record or a request appears as markup
+  in a feed or the sitemap, or either document fails to parse.
+- *Tier:* `security-critical` (XML injection into a syndicated document).
+
+(`feed_controller.ex`, `sitemap_controller.ex`)
+
+**`P-INTAKE`. Report intake is size-bounded, and rate-bounded below any CNA role.**
+
+`report_json` is capped at a configurable serialized size, and an oversized
+payload is rejected before persistence. A reporter with no role
+(`role == nil`, which every fresh sign-up is) also gets a daily submission
+allowance, counted per user. `P-BOUNDS` lists both values.
+
+The size cap sits on the report's only create, `:intake`, which both intake
+actions on `Varsel.Cases.Case` reach. The rate limit sits on `:submit_report`
+itself, so the form, GraphQL and MCP all draw from the same budget.
+`:submit_from_github_advisory` draws from it too. POCs and supporters are
+exempt. The hex.pm path has no rate check.
+
+The counter is ETS (`Varsel.Hammer`), replicated across the cluster over
+PubSub. It resets on restart or deploy. Replication is asynchronous, so
+concurrent hits on different nodes can each be allowed before the other's
+broadcast lands.
+
+The rate cap is an abuse mitigation, not a guarantee. The claim is that the
+size check runs on every path into report intake, and the rate check on both
+paths open to a user. The claim is not that the counter is exact. A
+submission that slips past the cap, after a restart cleared the counters or
+by racing two nodes, is not by itself a vulnerability. Report volume as a
+route to denial of service is out of scope (§3).
+
+- *Violation symptom:* an oversized `report_json` is persisted, or a
+  role-less reporter submits past the cap by a route that skips it. Such a
+  route is a surface that reaches report intake without the checks, not a
+  counter reset.
+- *Tier:* `security-critical` (storage).
+
+(`report_json_size.ex`, `rate_limit_reports.ex`, `hammer.ex`)
+
+**`P-CONTACT`. Contact details a report names are visible to POCs only.**
+
+A report opens a case, and the people it names are on it from the start.
+Everyone on the case sees the others' names and provider handles, as on any
+case. A case invite's `email` is a POC-only field. Anyone else on the case
+reads the invite and its email status, never the address. A case that closes
+or merges before acceptance withdraws its invites, and their addresses with
+them.
+
+Only the sending system's own actor names people at intake. A reporter who
+could name them would grant case access by submitting.
+
+- *Violation symptom:* a non-POC reads a `case_invites.email` value, or a
+  caller names people through `:submit_report`.
+- *Tier:* `security-critical` (third-party PII disclosure).
+
+(`case_invite.ex`, `take_report.ex`)
+
+**`P-BROWSER`. CSRF, clickjacking and cross-origin hardening on the browser surface.**
+
+The browser pipelines run `protect_from_forgery`. Responses carry
+`x-frame-options: DENY` and `frame-ancestors 'none'`, a `permissions-policy`,
+COOP `same-origin` and CORP `same-site`. CORP is dropped only for the public
+JSON/feed data (`D-CORP`).
+
+- *Violation symptom:* a cross-site POST is accepted, the app is framed, or a
+  private response is fetched cross-origin.
+- *Tier:* `security-critical`.
+
+(`router.ex`, `security_headers.ex`, `public_resource.ex`)
+
+**`P-EGRESS`. Git egress reaches only a public address, at the moment it connects.**
+
+A `repo_url` is constrained to `https://` and to a host that resolves
+publicly. The clone re-resolves immediately before it connects and pins to
+what that lookup returned. There is no window between the check and the
+connection for DNS to answer differently. Redirects stay off, so there is no
+later hop to re-resolve. The incremental refresh that a live derivation
+server can run fetches over the same transport its clone pinned. It connects
+to the address that was checked and never resolves on its own. Pinning does
+not weaken TLS: the hostname is still the name the certificate must match.
+
+An address that carries an IPv4 address inside it (IPv4-mapped,
+IPv4-compatible, 6to4, NAT64) is judged by the address it carries. Those
+prefixes are globally routable, while the address inside need not be.
+
+- *Violation symptom:* a clone connects to a loopback, RFC 1918, or other
+  non-public address, or a pinned request accepts a certificate that does not
+  match the named host.
+- *Tier:* `security-critical` (server-side request forgery).
+- *Bound:* the privilege to set `repo_url` is POC or assigned supporter (§4).
+  The host may still be any public one (`D-PUBLIC-HOST`).
+
+(`pinned_transport.ex`, `git_repo.ex`, `uri.ex`, `private_address.ex`)
+
+**`P-NO-SHELL`. Nothing a caller supplies reaches a shell.**
+
+The only subprocess is `cvelint`. It is executed directly with a fixed
+argument list, and the record itself is written to its stdin. No
+caller-supplied value is interpreted by a shell or used to build a path.
+
+- *Violation symptom:* a caller-supplied string is interpreted by the shell,
+  or reaches the subprocess as an argument and not on stdin.
+- *Tier:* `security-critical` (command execution).
+
+(`cvelint.ex`)
+
+**`P-IDENTITY`. One provider cannot take over an account made with another.**
+
+An identity is matched on `(strategy, sub)` and never on an email address. A
+sign-in whose identity is unknown, but whose address another account's
+identity already reports, is refused, not merged. A database exclusion
+constraint enforces the same rule, so two concurrent callbacks cannot race
+past the check. During a link, an identity that another account already owns
+is refused as well. The last provider on an account cannot be unlinked, since
+providers are the only way in.
+
+- *Violation symptom:* signing in with provider B lands in an account created
+  with provider A, or a link moves an identity between accounts.
+- *Tier:* `security-critical` (account takeover).
+- *Bound:* this rests on the provider's `sub` being stable and non-reusable.
+  For Hex.pm it rests on Hex.pm offering no rename (§7).
+
+(`resolve_oauth_identity.ex`, `user_identity.ex`)
+
+**`P-EDIT-STATE`. Editorial state binds to the database row, not a caller's snapshot.**
+
+Case content may change only in `:submitted`, `:triage`, `:draft` and
+`:review`, or in `:approved` by a POC. The freeze is a policy that reads the
+stored state, on the case and on every child row, so nothing past `:approved`
+changes without a reopen.
+
+The record rendered from that content is not frozen. A `republish` publishes
+the current render of unchanged content, and a change to the rendering code
+can change its substance, the affected versions included. Its only affordance
+sits beside the diff to the published record (`case_record_live.ex`).
+
+Every update on the three state-machine resources carries the optimistic lock
+that §4 describes, apart from the six `Case` updates that §4 names. No
+lifecycle decision or content edit can silently overwrite a newer row.
+
+- *Violation symptom:* a non-POC changes an approved case, content changes
+  past `:approved` without a reopen, or a write from a stale snapshot lands
+  over a newer row.
+- *Tier:* `security-critical` (integrity of the record behind a published
+  advisory: review evidence and published content must not diverge).
+- *Bound:* enforcement is per write against the current row. A child-row
+  write that races the case's approval inside the same check-to-commit window
+  (milliseconds, two legitimate collaborators) can still land after it. That
+  residue is accepted.
+
+(`case.ex`, the case child resources' freeze policies, `cve_record.ex`,
+`proposal.ex`)
+
+**`P-IMPORT`. The scheduled MITRE import cannot overwrite local in-flight work.**
+
+The catalog sweep writes only rows that are absent locally or sit in
+`:reserved`, `:withheld` or `:published`. It never touches rows in `:draft`,
+`:publishing`, `:pending_update` or `:rejected`. The condition is part of the
+database upsert itself, so it holds even against a row that enters a
+protected state mid-sweep. A queued local amendment therefore survives the
+sweep, and a wrongly re-`:published` row cannot falsely advance a case out of
+its publish handoff.
+
+`:withheld` is writable. The hold means that another system on the same MITRE
+pool will publish the ID, so an imported record is the expected end of the
+hold. A withheld row holds no editorial work, so nothing local is lost.
+
+- *Violation symptom:* an import replaces the state or `cve_json` of a row in
+  a protected state.
+- *Tier:* `security-critical` (silent loss of accepted editorial work).
+
+(`cve_record.ex`)
+
+**`P-RETURN`. Sign-in only ever returns to a path on this site.**
+
+A `?return_to=` on a sign-in page is parked in the session and spent as a
+redirect once the provider hands the user back. The value is attacker-set:
+anyone can send a crafted sign-in link. It must therefore be an absolute path
+under both specs that will read it: RFC 3986, which Elixir's `URI`
+implements, and the WHATWG URL standard, which the navigating browser
+implements. The two disagree about what names a host, so a value counts as a
+path only when neither can read an origin out of it. A value that fails is
+dropped, not corrected, which leaves the default `~p"/"`.
+
+Only the ways in may set it, so `/sign-out?return_to=` cannot. The OAuth
+consent flow is a second writer of the same session key. When it sends a
+caller to sign in, it parks the path and query of its own `/oauth/authorize`
+request (`ConsentRouter`).
+
+- *Violation symptom:* signing in redirects to another origin, or a header is
+  split by a CR/LF in the value.
+- *Tier:* `security-critical` (open redirect: phishing and OAuth-flow abuse).
+
+(`return_path.ex`, `sign_in_path.ex`, `auth_controller.ex`)
+
+**`P-MAIL`. Email carries no case content, and a notification goes only to an attested address.**
+
+A notification email holds the event kind and a link to the authenticated
+console. An invite email holds the invited handle and a sign-in link. A
+user's notification address is one that a linked identity reports. An
+identity change that leaves it unattested moves it to an address a remaining
+identity reports, or clears it (§7). Such a change is a provider that reports
+a new address, or an unlink.
+
+- *Violation symptom:* an email contains case or report content, or a
+  notification goes to an address that no linked identity of the account
+  reports.
+- *Tier:* `security-critical` (disclosure of embargoed content, or mail to a
+  stranger).
+
+(`emails.ex`, `reconcile_user_notification_email.ex`)
+
+**`P-BOUNDS`. Each guardrail bounds a single operation.**
+
+None of the guardrails below bounds how many operations an actor starts
+(`D-VOLUME`, `D-ROWS`, `D-TRAFFIC`). The values are the current ones, and
+they are tuning knobs. A report turns on a bound being absent or ineffective,
+not on its exact number.
 
 | Guardrail | Bound |
 | --- | --- |
@@ -1304,10 +1381,10 @@ number.
 | Stored strings, lists and caller-written maps | a length, item-count or encoded-size constraint on each, enforced by the `UnboundedAttribute` credo check |
 
 - *Violation symptom:* an operation outruns its bound, or a bound the table
-  claims turns out to be absent.
+  claims is absent.
 - *Tier:* `security-critical` (DoS).
-- *Threshold:* a single request that outruns its bound is a bug. Volume across
-  many requests is not (§3).
+- *Threshold:* a single request that outruns its bound is a bug. Volume
+  across many requests is not (§3).
 
 ### Worked routing examples
 
