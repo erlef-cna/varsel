@@ -623,7 +623,7 @@ alone.
 
 | Surface | Parameter | Control kind | Attacker-controllable? | Sink / caller must |
 | --- | --- | --- | --- | --- |
-| `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | Yes: any authenticated user | Persisted, with a size cap and, for a role-less reporter, a rate cap (`P-INTAKE`). Shown escaped in the triage UI (§6a). The notification emails carry no content (`P-MAIL`), so the payload never leaves the authenticated console. |
+| `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | Yes: any authenticated user | Persisted, with a size cap and, for a role-less reporter, a rate cap (`P-INTAKE`). Shown in the triage UI through `code_block/1`, which escapes it (`KNF-HIGHLIGHT`). The notification emails carry no content (`P-MAIL`), so the payload never leaves the authenticated console. |
 | `Case.submit_report_from_hex` (`/api/hex/reports`) | `summary`, `description`, `package` | data + size | Yes: whoever holds a configured signing key, on behalf of a hex.pm user who is not authenticated here | Persisted whole in `report_json`. Same triage UI and notification emails as a web report. |
 | `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | Yes: same | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report. A later hex sign-in with it makes that account the reporter. hex.pm asserts that these people are real and their addresses verified. We store the assertion, not a verified fact (§7) |
 | `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | Yes: whoever holds a configured signing key | Clears `email` on every hex.pm invite matching either, which cancels an invite email not yet sent. Nothing else is written and nothing is returned. A key holder can blank any hex.pm-named person's address and learns nothing (§10 item 10) |
@@ -643,7 +643,7 @@ alone.
 | Hex.pm OAuth | `user_info` (username as `sub`, email) | data | IdP-supplied by Hex.pm | Identity keyed on the username (§7). Email is opt-in-public there, so it is usually absent. It is never used to match an account (`P-IDENTITY`) |
 | Account linking | `:strategy` path segment, and `linking_from_user_id` from the session | data | Any authenticated user | Names the account by id from the signed session, not from `current_user`. Linking an identity another account already owns is refused (`resolve_oauth_identity.ex`) |
 | `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | Yes: anonymous | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address and refuses redirects. It caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b) |
-| `POST /oauth/register` (dynamic client registration) | `client_name`, `redirect_uris` | data | Yes: anonymous | A stored client row, length-bound and capped at 10 redirect URIs (`P-BOUNDS`). The consent screen shows the name and the redirect URI, HTML-escaped (§6a). The redirect URI receives the authorization code, so it must be `https`, or `http` on a loopback host. An authorization request must name a registered one. A registered row does not expire (`ClientMetadata`, `oauth_client.ex`) |
+| `POST /oauth/register` (dynamic client registration) | `client_name`, `redirect_uris` | data | Yes: anonymous | A stored client row, length-bound and capped at 10 redirect URIs. The consent screen shows the name and the redirect URI, HTML-escaped (§6a). The redirect URI receives the authorization code, so it must be `https`, or `http` on a loopback host. An authorization request must name a registered one. A registered row does not expire (`ClientMetadata`, `oauth_client.ex`) |
 | Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | Yes: anonymous. Anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute path (`P-RETURN`; `return_path.ex`) |
 | MCP/GraphQL tool args | per tool | data | audience- and scope-gated bearer (mcp/gql) + role policy | Same Ash actions as above. No separate trust level |
 
@@ -768,8 +768,8 @@ sitemap as an encoder (`P-XML`).
 | Actor | Holds | Does not hold | Assumed to try |
 | --- | --- | --- | --- |
 | **Anonymous internet client.** The primary adversary for the read surface and the auth surface. | Every public route, and OAuth client registration. | Any non-public read. Any other write. | Reading unpublished records. Reaching a non-public address through the CIMD fetch. Redirecting a victim after sign-in. |
-| **Authenticated user (no CNA role).** The primary adversary for report intake and the token/OAuth surface. | Everything the anonymous client can do. Submits vulnerability reports (arbitrary `report_json`) and manages their own API keys. | A role. A case that no assignment or list of theirs covers. | Privilege escalation to supporter/POC, reading other users' data (reports, cases, PII), forging another reporter's identity, storing more than the report bounds allow. |
-| **Malicious / compromised supporter.** A CNA collaborator. | Opens cases. On assigned cases edits content, including `repo_url` to drive server-side git egress (§4), resolves proposals, reopens, and takes a CVE ID. | A case they are not assigned to. A way to promote or assign themselves. A named or withheld CVE ID. | To get each of those, and to abuse `repo_url` for SSRF-style egress. |
+| **Authenticated user (no CNA role).** The primary adversary for report intake and the token/OAuth surface. | Everything the anonymous client can do. Submits vulnerability reports (arbitrary `report_json`), manages their own API keys, and has the other role-less rights of §2. | A role. A case that no assignment or list of theirs covers. | Privilege escalation to supporter/POC, reading other users' data (reports, cases, PII), forging another reporter's identity, storing more than the report bounds allow. |
+| **Malicious / compromised supporter.** A CNA collaborator. | Opens cases. On assigned cases edits content, including `repo_url` to drive server-side git egress (§4), resolves proposals, reopens, and takes the next free CVE ID. | A case they are not assigned to. A way to promote or assign themselves. A named or withheld CVE ID. | To get each of those, and to abuse `repo_url` for SSRF-style egress. |
 | **Malicious / compromised assigned collaborator.** An authenticated user with no role whom someone has assigned to a case, or a POC has subscribed to a pre-disclosure list that holds it. | Reads that case, proposes changes to it, comments and reacts. | A direct write to the case. The resolution of a proposal. Any other case. | To get each of those. |
 | **Byzantine OAuth client (MCP/GraphQL).** A registered OAuth 2.1 client. | Presents a bearer token, bounded by the token's resource and scope (`mcp` vs `gql`, enforced per surface) and the underlying user's role. | The other surface. More than the user's role. | To get each of those (`P-OAUTH-AUD`, Ash policies). |
 | **Whoever controls a repository a case names.** The contents at that URL belong to whoever runs it, who need not hold a role here. | The repository contents that derivation reads. | The choice of which host is reached. That stays a POC/assignee action (§4). | Exhausting the deriving node with a hostile commit graph (bounded per derivation, `P-BOUNDS`), feeding `exgit` malformed git data (§6b), or moving release tags to change the affected versions a case derives. |
@@ -795,8 +795,9 @@ sitemap as an encoder (`P-XML`).
   app's boundary (§3).
 - **A holder of a hex.pm intake signing key.** The key set is trusted
   absolutely (§10 item 10).
-- **A network attacker without TLS-break capability.** TLS is assumed intact
-  (terminated at the edge).
+- **A network attacker who can break TLS.** TLS is assumed intact (terminated
+  at the edge). A network attacker who cannot break it is in scope and gains
+  nothing.
 
 There is no plugin author actor (no plugin surface) and no co-tenant actor
 (single-tenant). Both are N/A, not in or out of scope.
@@ -875,8 +876,8 @@ The assignment also binds to the current row. A write from a stale copy of
 the case fails (§4) without consuming the reservation, so a lost race cannot
 orphan a reserved ID out of the pool.
 
-Closing a case returns its drafted ID to the pool unless the POC rejects it.
-A POC returns a drafted ID by hand only when no case holds it.
+Closing a case returns its drafted ID to the pool unless the POC rejects the
+ID. A POC returns a drafted ID by hand only when no case holds it.
 
 - *Violation symptom:* a reserved ID is attached to a published or closed
   case, a second ID replaces one already assigned, a failed assignment leaves
@@ -929,7 +930,7 @@ for the other resource, and a token without its scope (`mcp` or `gql`). The
 websocket `/ws/gql` applies both checks too (§4). API keys are first-party
 credentials and carry the user's own authority, so these checks apply to
 delegated grants alone. A session token is not accepted as a bearer on
-`/gql`, `/ws/gql` or `/mcp`. A token never exceeds the underlying user's
+`/gql`, `/ws/gql` or `/mcp`. A token never exceeds the user's current
 role.
 
 - *Violation symptom:* a token issued for one surface is accepted on the
@@ -938,10 +939,11 @@ role.
 
 (`oauth2_server.ex`, `oauth_bearer_auth.ex`, `graphql_socket.ex`)
 
-**`P-SECRETS`. API keys and tokens are stored hashed or redacted.**
+**`P-SECRETS`. Credentials are stored hashed or encrypted, and kept out of logs and errors.**
 
 Only a SHA-256 hash of an API key is persisted, and the plaintext is shown
-once. Token `jti` and key hashes are `sensitive?`. Error redaction is on.
+once. Provider tokens are encrypted (§5). Token `jti` and key hashes are
+`sensitive?`, which redacts them from errors and logs. Error redaction is on.
 Phoenix filters credential parameters from the log. One part of the log is
 outside this property: the crash report that the runtime writes for a failed
 process can carry the argument values of the failing call.
@@ -966,7 +968,7 @@ through AshAuthentication's own token action, which takes a `jti` and revokes
 it. On `Token` only the AshAuthentication bypass matches that action, so no
 policy narrows it. The account page scopes it to the caller: the page refuses
 any `jti` absent from the strictly-scoped list it just read. Five places
-revoke, and none takes a `jti` from a caller unchecked:
+call this action, and none takes a `jti` from a caller unchecked:
 
 - the account page, checked as above,
 - sign-out, with the jti of the session making the request,
@@ -975,7 +977,8 @@ revoke, and none takes a `jti` from a caller unchecked:
 - the manual GitHub request's answer step, with the request's own one-time
   token (§4).
 
-None is exposed over GraphQL, MCP or the JSON API. A triager who checks this
+None is exposed over GraphQL, MCP or the JSON API. The revocation of an OAuth
+refresh-token chain is a different path (`D-OAUTH`). A triager who checks this
 property reads those call sites, not a policy. Any new caller of `revoke_jti`
 would have to bring its own check.
 
@@ -1006,9 +1009,9 @@ recorded by its own address, whatever it puts in the header.
 Every markdown/HTML render sink passes through the ammonia allow-list before
 `raw/1`: case and report markdown, CVE-record prose, and imported
 `supportingMedia` HTML. The pass strips scripts, event handlers, dangerous
-URLs and author-supplied `class` and `style`, and keeps safe author HTML. One
-`raw/1` sink is outside that pass: `code_block/1`, whose highlighter escapes
-its input (§6a).
+URLs and `style`, and keeps safe author HTML. It keeps only the classes that
+the app's own renderer emits, per tag (§6a). One `raw/1` sink is outside that
+pass: `code_block/1`, whose highlighter escapes its input (§6a).
 
 - *Violation symptom:* stored XSS, where content executes script in a
   viewer's session, or stored content draws its own layout over the page.
@@ -1287,7 +1290,7 @@ not on its exact number.
 - **`D-ROWS`. Nothing bounds how many rows a caller can create.** API keys
   and sessions have no per-user cap, and an anonymous caller creates OAuth
   client rows through registration. `P-BOUNDS` caps the size of what is
-  stored, never the count (§3).
+  stored, never the count (§6, contract dimensions).
 - **`D-OVERRIDE`. `cna_override` is an intentional escape hatch, not a
   validated surface.** A POC or an assigned supporter can override any
   rendered CNA field through a merge patch. Correctness of the result is
@@ -1319,9 +1322,10 @@ not on its exact number.
 - **`D-HANDSHAKE`. A credential on `/ws/gql` is not hidden from the edge.**
   The API key or OAuth token travels in the connect params of the websocket
   handshake, which are part of the request URL. The application log filters
-  them (`P-SECRETS`). The edge proxy in front of the app sees them.
+  both params, `api_key` and `token` (`P-SECRETS`). The edge proxy in front
+  of the app sees them.
 
-**Well-known attack classes for this category, left to the caller/operator:**
+**Well-known attack classes for this category, and what bounds them:**
 
 - **`D-OAUTH`. OAuth 2.1 / DCR / CIMD abuse.** Client registration is open,
   by dynamic registration or by a metadata-document URL. A Byzantine client
@@ -1353,8 +1357,8 @@ not on its exact number.
 
 ## 10. Downstream responsibilities
 
-"Downstream" means the CNA operator or deployer. For the last item only, it
-means anyone who consumes the JSON API.
+"Downstream" means the CNA operator or deployer. For item 12 only, it means
+anyone who consumes the JSON API.
 
 1. **Set `TEST_DEPLOYMENT=false`** on the real production instance. The
    default is `true`, which noindexes the site (§5a).
@@ -1381,10 +1385,11 @@ means anyone who consumes the JSON API.
    (§5).
 6. **Keep every secret out of source and rotate on schedule.** The secrets
    are the MITRE, GitHub, Hex.pm and SMTP credentials, `SECRET_KEY_BASE`,
-   `TOKEN_SIGNING_SECRET`, `OAUTH2_SIGNING_SECRET` and `RELEASE_COOKIE`.
-   `CLOAK_KEY` is one too, and it does not rotate without loss. The vault has
-   one key and no retired key, so a new key makes the stored provider and
-   installation tokens unreadable.
+   `TOKEN_SIGNING_SECRET`, `OAUTH2_SIGNING_SECRET` and `RELEASE_COOKIE`. A
+   `RELEASE_COOKIE` rotation restarts every machine, because all of them need
+   the same one (item 5). `CLOAK_KEY` is a secret too, and it does not rotate
+   without loss. The vault has one key and no retired key, so a new key makes
+   the stored provider and installation tokens unreadable.
 7. **Grant the POC role deliberately.** The first one is granted from a shell
    on the release (§2), so whoever holds that access decides who starts with
    it. A POC grants every later role in the app. (`release.ex`, `user.ex`)
@@ -1394,7 +1399,7 @@ means anyone who consumes the JSON API.
    public host (`D-PUBLIC-HOST`). Restrict the hosts at the network layer if
    that matters.
 9. **Do not publish from a non-production instance** and expect a sandbox.
-   The test MITRE endpoint is real staging (`D-STAGING`).
+   The test MITRE endpoint is a shared, real remote system (`D-STAGING`).
 10. **Pin `HEX_INTAKE_JWKS` to hex.pm's public keys, and nothing else.** The
     key set is the only thing that separates a real submission from a forged
     one, and it is trusted absolutely. Any key in it can create reports that
@@ -1423,11 +1428,12 @@ means anyone who consumes the JSON API.
   Every publish leaves the machine and mutates a real record at whichever
   endpoint is configured (`D-STAGING`). *Instead:* exercise the flow against
   a mocked MITRE client. The lifecycle up to `approved` never calls MITRE.
-- **Pointing `repo_url` at an internal host.** *What it looks like:* a case
-  editor tries to aim server-side egress at an internal service. *Why
-  unsafe:* it would reach hosts behind the app's network boundary. *Blocked
-  by:* the https-only constraint and the public-address check (`P-EGRESS`),
-  on top of the POC/assignee privilege bound (§4).
+- **Pointing `repo_url` at an internal host (blocked).** *What it looks
+  like:* a case editor tries to aim server-side egress at an internal
+  service. *Why unsafe:* it would reach hosts behind the app's network
+  boundary. *Blocked by:* the https-only constraint and the public-address
+  check (`P-EGRESS`, `KNF-SSRF`), on top of the POC/assignee privilege bound
+  (§4).
 - **Treating a supporter as low-trust.** *What it looks like:* assigning a
   supporter to a case as if the role were read-only. *Why unsafe:* an
   assigned supporter can read embargoed advisory content, add people to the
@@ -1529,7 +1535,7 @@ the report.
 | `OUT-OF-MODEL: trusted-input` | Requires control of an input that the model marks trusted at that privilege. | §6 |
 | `OUT-OF-MODEL: adversary-not-in-scope` | Requires POC privilege, DB/host or private-network access, a TLS break, a hex.pm intake key, or control of MITRE/GitHub/Hex.pm/SMTP. | §7 |
 | `OUT-OF-MODEL: unsupported-component` | Lands in the `/dev/*` tooling, or in the mock login (`/auth/user/mock/*`). | §3 |
-| `OUT-OF-MODEL: non-default-build` | Manifests only in a release built from a non-`prod` `MIX_ENV` (which ships `dev/`), or with `TEST_DEPLOYMENT` misconfigured. | §5a |
+| `OUT-OF-MODEL: non-default-build` | Manifests only in a release built from a non-`prod` `MIX_ENV` (which ships `dev/`). | §5a |
 | `OUT-OF-MODEL: dependency-contract` | The root cause is inside a dependency that Varsel used as documented. Reported upstream. Varsel ships the fix by updating the dependency. | §6b |
 | `BY-DESIGN: property-disclaimed` | Concerns a §9 disclaimed property or a §3 non-goal. Per-operation bounds (`P-BOUNDS`) still apply. A report that one is missing or ineffective is not this. | §9, §3 |
 | `KNOWN-NON-FINDING` | Matches a §11a recurring false positive. | §11a |
@@ -1537,7 +1543,8 @@ the report.
 
 **Precedence. The first rule that matches wins:**
 
-1. An exact §11a match → `KNOWN-NON-FINDING`.
+1. An exact §11a match → `KNOWN-NON-FINDING`. A report that demonstrates
+   that the stated control fails is not a match.
 2. Behaviour of the `/dev/*` tooling or the mock login →
    `unsupported-component`.
 3. An unsupported build or configuration → `non-default-build`.
