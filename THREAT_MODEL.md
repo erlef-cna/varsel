@@ -320,6 +320,14 @@ rewrites only derived caches and runs nested inside `:publish`, and
 `Case.grant_access` and `Case.report_to_github`, which write a child row and
 nothing on the case. (`case.ex`, `cve_record.ex`, `proposal.ex`)
 
+**Every change is also written to an audit trail.** A versioned resource
+writes a version row for each change, with the changed fields and the acting
+account. The rows hold case content, comment bodies and report payloads. They
+leave out email addresses, tokens and sign-in details. A version resource has
+no policy authorizer, and no page, GraphQL type or MCP tool exposes one. A
+daily job deletes each version one month after it was written.
+(`Varsel.AuditTrail`, the `paper_trail` blocks)
+
 **The websocket carries the same login requirement as `/gql`.** A socket has
 no `conn`, so `/ws/gql` authenticates the connection itself in `connect/3`,
 from credentials in the connect params. The resolved actor is put into the
@@ -669,7 +677,7 @@ unescaped or unsanitized is `VALID`.
 
 | Output | Expected sink | Sink-safe? | If not, caller must |
 | --- | --- | --- | --- |
-| Case markdown → on-site HTML (`Markdown.to_display_html`, and `to_comment_html` for a comment) | Browser HTML | **Yes** — rendered `unsafe: true` then run through the `sanitize` (ammonia) allow-list, so scripts/handlers/dangerous URLs are stripped while safe author HTML survives. A comment's mention chips are built, name escaped, before that pass (`markdown.ex`) | — (sanitized) |
+| Case markdown → on-site HTML (`Markdown.to_display_html`, and `to_comment_html` for a comment) | Browser HTML | **Yes** — rendered `unsafe: true` then run through the `sanitize` (ammonia) allow-list, so scripts/handlers/dangerous URLs are stripped while safe author HTML survives. An author's `style` does not survive, and a `class` survives only where the app's own renderer emits it on that tag: the highlighter's classes, and the mention chip in a comment. A comment's mention chips are built, name escaped, before that pass (`markdown.ex`) | — (sanitized) |
 | Case markdown → `supportingMedia` text/html in published CVE (`Markdown.to_html`) | MITRE + downstream CVE consumers | Yes — same sanitized Comrak output | — |
 | CVE record prose → on-site HTML (`cve_view.ex` `prose/1`) | Browser HTML | **Yes** — `markdown/1` sanitizes its output; a `supportingMedia` HTML value (may be MITRE-imported) is run through `MDExNative.Ammonia.safe_html/1` before render (`cve_view.ex`) | — (sanitized) |
 | An upstream CNA's title and summary → the CVE page (`upstream_cve_notice/1`) | Browser HTML | **Yes** — HEEx text interpolation, so markup renders inert; no `raw/1` (`cve_view.ex`) | — |
@@ -953,8 +961,10 @@ none of the authorization properties, by construction rather than by defect.
    covers all three revoking callers — the account page, sign-out, and account
    deletion.
    Each row records the user agent and IP it was created from — **personal
-   data**, kept until the token expires or is expunged, deleted with the
-   account, readable by its owner alone. The user agent is a client string
+   data**, readable by its owner alone. The row is kept until the token
+   expires and the expunger deletes it. An account deletion revokes the
+   account's tokens and does not delete their rows sooner. The audit trail
+   (§4) does not record these details. The user agent is a client string
    and claims nothing verifiable. The address is resolved from
    `x-forwarded-for` only when the peer is a trusted proxy
    (`VarselWeb.Plugs.ClientIp`); a caller reaching the endpoint directly is
@@ -974,11 +984,12 @@ none of the authorization properties, by construction rather than by defect.
    (`Markdown.to_html`/`to_display_html`), CVE-record prose
    (`cve_view.ex` `markdown/1`), and imported `supportingMedia` HTML
    (`MDExNative.Ammonia.safe_html/1`) — passes through the ammonia allow-list
-   before `raw/1`, stripping scripts, event handlers and dangerous URLs while
-   keeping safe author HTML. The strict app-wide CSP
+   before `raw/1`, stripping scripts, event handlers, dangerous URLs and
+   author-supplied `class` and `style` while keeping safe author HTML. The
+   strict app-wide CSP
    (`script-src 'self'`, no `unsafe-inline`) is an independent second layer.
    - *Violation symptom:* stored XSS — content executes script in a viewer's
-     session.
+     session — or stored content draws its own layout over the page.
    - *Severity:* `critical` if it fired; mitigated to `low` residual by the
      sanitizer + CSP.
    - (`markdown.ex`, `cve_view.ex`, `config.exs`)
@@ -1400,6 +1411,8 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
 - **Giving `CveValidation` a policy**, or adding another resource with no
   policy authorizer. The login gate on `/gql` and `/mcp` is currently the only
   thing scoping those actions (§4).
+- **Exposing a paper-trail version resource** on any surface. The absence of
+  a surface is all that keeps those rows private (§4).
 - Opening any **currently-public read** to more data, or any
   **currently-POC-only** action to supporters.
 - Adding another **build-gated authentication or authorization bypass**
