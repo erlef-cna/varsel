@@ -241,7 +241,9 @@ sets `no_filter_static_forbidden_reads?: false`).
 **Some actors are systems rather than people.** `Varsel.Service` defines one
 actor per internal system (`service.ex` lists them). Each is built only by
 the subsystem it names, carries no role, and may do exactly what the policies
-naming its system grant. One of them sits on a request boundary:
+naming its system grant. `identity_claim` has several builders: the case
+changes that resolve a provider handle to an account. One of the actors sits
+on a request boundary:
 `/api/hex/reports` takes reports from hex.pm, which submits on a reporter's
 behalf and so cannot present that reporter's credential, and
 `/api/hex/erasures` takes hex.pm's notice that it erased an account it had
@@ -298,6 +300,13 @@ an action no policy names is refused. **A new action on any resource is
 forbidden until someone writes a policy for it** — that is the property to
 check a report against, not the framework's default.
 
+**Updates on the three state-machine resources are the exception.** `Case`,
+`CveRecord` and `Proposal` each open with a policy that matches every update
+and grants on a valid transition (`AshStateMachine.Checks.ValidNextState`). A
+new update on one of them is therefore **permitted to everyone** until a
+policy names it. Each update that only a job may run is named in a policy that
+forbids it, so only the AshOban bypass reaches it.
+
 `Case`'s strict policy asks only that someone is signed in; *which* cases they
 may see is decided by the filter policy after it, so a role-less caller is
 **filtered to the cases they are assigned to or that a pre-disclosure list
@@ -321,9 +330,12 @@ hook already did inside it. State-machine transitions are likewise validated
 against the stored row, not the caller's copy. Both are correct outcomes of
 concurrent editing, not races: the caller reloads and retries against current
 state. The updates outside the lock are `Case.refresh_derivation`, which
-rewrites only derived caches and runs nested inside `:publish`, and
+rewrites only derived caches and runs nested inside `:publish`,
 `Case.grant_access` and `Case.report_to_github`, which write a child row and
-nothing on the case. (`case.ex`, `cve_record.ex`, `proposal.ex`)
+nothing on the case, `Case.set_predisclosure_lists` and
+`Case.sync_predisclosure_lists`, which write only the lists' join rows, and
+`Case.remind_disclosure_overdue`, which runs on a schedule and writes only its
+own bookkeeping. (`case.ex`, `cve_record.ex`, `proposal.ex`)
 
 **Every change is also written to an audit trail.** A versioned resource
 writes a version row for each change, with the changed fields and the acting
@@ -825,9 +837,9 @@ none of the authorization properties, by construction rather than by defect.
 
 1. **Role-scoped authorization on every resource.**
    Every action is policy-gated; the caller roles in §2 hold. Nothing
-   runs with `authorize?: false`: outside tests the flag is banned by the
-   `AshCredo.Check.Warning.AuthorizeFalse` credo check (`.credo.exs`), and
-   app code carries no use of it. Internal operations
+   runs with `authorize?: false`: outside `test/` and `dev/` the flag is
+   banned by the `AshCredo.Check.Warning.AuthorizeFalse` credo check
+   (`.credo.exs`), and app code carries no use of it. Internal operations
    run as the `Varsel.Service` actors the policies name (§4). Internal
    system operations that legitimately bypass the actor's policy do so through
    a bypass the actor cannot reach — the `AshObanInteraction` bypass for Oban
@@ -836,7 +848,12 @@ none of the authorization properties, by construction rather than by defect.
    resource's relationship. The internal writer stamps that provenance in the
    changeset context, which no caller-supplied input reaches — the catalog
    join tables and the notification-email reconcile authorize this way, and
-   carry no Oban bypass at all.
+   carry no Oban bypass at all. Three more mechanisms admit a system or a
+   code path. The AshAuthentication bypass covers the library's own calls on
+   the account, token and OAuth resources. A `signal_in` check admits the
+   listener of a named signal, which runs as the actor of the action that
+   emitted it. A stamp in the private changeset context, next to an actor
+   rule, admits one nested step of an action that the actor may run.
    - *Violation symptom:* an actor performs an action, or reads a row/field,
      §2 forbids (e.g. a supporter approves a case, an anonymous
      client reads a `draft` CVE, a non-POC reads another user's email).
@@ -951,12 +968,14 @@ none of the authorization properties, by construction rather than by defect.
    included.
    **Where this one is enforced is the exception to §4.** Revocation runs
    through AshAuthentication's own token action, which takes a `jti` and
-   revokes it; `Token` carries only the AshAuthentication bypass, so no policy
-   narrows it. What scopes it to the caller is the account page, which refuses
-   any `jti` absent from the strictly-scoped list it just read. Only three
-   places revoke at all, and none takes a `jti` from a caller: the account
-   page (checked as above), sign-out (the jti of the session making the
-   request), and account deletion (every token of the account being deleted).
+   revokes it; on `Token` only the AshAuthentication bypass matches that
+   action, so no policy narrows it. What scopes it to the caller is the
+   account page, which refuses any `jti` absent from the strictly-scoped list
+   it just read. Five places revoke, and none takes a `jti` from a caller
+   unchecked: the account page (checked as above), sign-out (the jti of the
+   session making the request), account deletion and account merge (every
+   token of the account that goes away), and the manual GitHub request's
+   answer step (the request's own one-time token, §4).
    None is exposed over GraphQL, MCP or the JSON API. So a triager checking
    this property reads those call sites rather than a policy, and any *new*
    caller of `revoke_jti` would have to bring its own check.
@@ -965,8 +984,7 @@ none of the authorization properties, by construction rather than by defect.
    LiveView holds the actor it resolved at mount and would keep acting as it
    until the page navigated or reconnected, so revocation broadcasts a
    disconnect to the socket named after the token, and the socket closes. This
-   covers all three revoking callers — the account page, sign-out, and account
-   deletion.
+   covers every caller that revokes a session token.
    Each row records the user agent and IP it was created from — **personal
    data**, readable by its owner alone. The row is kept until the token
    expires and the expunger deletes it. An account deletion revokes the
@@ -1380,7 +1398,7 @@ a triager who hits one of those flags sees the justification there.
 | --- | --- |
 | "Route X has no authentication check." | No route does. The router resolves an actor and stops; the policy on the first action the page runs is the check. Grepping the router for a role gate finds nothing by design (§4). |
 | "Reading resource X as an anonymous caller returns success." | For a filter-scoped resource it returns `{:ok, []}` — success with no rows, which is how an Ash filter policy denies (§4). A finding only if rows actually come back, and none do. |
-| "`authorize?: false` appears in the code." | Only in tests. App code carries none: the flag is banned by a credo check, and internal operations run as policy-named identities (property 1). |
+| "`authorize?: false` appears in the code." | Only under `test/` and `dev/`, which a `prod` build does not compile. App code carries none: the flag is banned by a credo check, and internal operations run as policy-named identities (property 1). |
 | "The `cvelint` call passes user input to an external program." | The binary is executed directly — no shell — with a fixed argument list, and the record reaches it on stdin rather than as an argument (property 13). |
 | "`Exgit.clone(repo_url)` is an SSRF sink." | Constrained to https and a public-resolving host, pinned at connect (property 12). The residual reach to *public* hosts is deliberate (§9) and needs POC/assignee privilege (§4). |
 | "A supporter can resolve proposals like a POC." | Accepting or declining a proposal on an assigned case is intended supporter authority; assignment is the grant (§11). |
@@ -1441,16 +1459,18 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
   names, or **widening the import's upsert condition** —
   each reopens the stale-write and import-overwrite classes properties 15–16
   close.
+- **Adding an update to `Case`, `CveRecord` or `Proposal` that no policy
+  names.** The state-machine policy grants it to everyone (§4).
 - Re-introducing a **route-level role gate** in the router. The model rests
   on there being exactly one place that decides (§4); a second one that can
   drift from the policies is the condition this section exists to catch.
 - **Widening what a manual-request token reaches** — a longer life, a second
   use, or a step beyond the request's own body and answer. The token is the
   whole of the authorization on `/api/github/manual` (§4).
-- **A second way to obtain a service actor.** Each `Varsel.Service` actor is
-  built only by the subsystem it names, and that is what the policies naming
-  its system authorize (§4). Another builder makes the actor say less than
-  the policy reading it assumes.
+- **A new builder of a service actor outside the subsystem it names.** That
+  each `Varsel.Service` actor comes only from its own subsystem is what the
+  policies naming its system authorize (§4). Another builder makes the actor
+  say less than the policy reading it assumes.
 - **Exposing BEAM distribution beyond the private 6PN segment**, or clustering
   across a boundary the org does not control — the §3 exclusion assumes that
   port is unreachable, and nothing but the network keeps it so.
