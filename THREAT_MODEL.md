@@ -287,115 +287,129 @@ flowchart LR
   jobs -- git fetch --> repohost
 ```
 
-The **primary trust boundary is authentication + role**. Every Ash resource
-is guarded by `Ash.Policy.Authorizer`, with two exceptions named below:
-`CveValidation`, which holds no data, and the audit trail's version resources,
-which no surface exposes. The web pipelines
-(`router.ex`) resolve a user from one of three credential types (API key,
-session JWT, OAuth 2.1 bearer) and every action re-applies its policy. Two
-more tokens name a system or a single request, and are described below. There
-is no "inside the app, everything is trusted" zone — even LiveView mounts
-re-run authorization on refetch (pervasive `policies do` blocks; `config.exs`
-sets `no_filter_static_forbidden_reads?: false`).
+The primary trust boundary is authentication plus role.
+`Ash.Policy.Authorizer` guards every Ash resource, with two exceptions named
+below: `CveValidation`, which holds no data, and the audit trail's version
+resources, which no surface exposes. The web pipelines (`router.ex`) resolve
+a user from one of three credential types: API key, session JWT or OAuth 2.1
+bearer. Every action re-applies its policy. Two more tokens name a system or
+a single request, and are described below. No zone inside the app is trusted
+as a whole. LiveView mounts also re-run authorization on refetch (pervasive
+`policies do` blocks; `config.exs` sets
+`no_filter_static_forbidden_reads?: false`).
 
-**Some actors are systems rather than people.** `Varsel.Service` defines one
-actor per internal system (`service.ex` lists them). Each is built only by
-the subsystem it names, carries no role, and may do exactly what the policies
-naming its system grant. `identity_claim` has several builders: the case
-changes that resolve a provider handle to an account. One of the actors sits
-on a request boundary:
-`/api/hex/reports` takes reports from hex.pm, which submits on a reporter's
-behalf and so cannot present that reporter's credential, and
-`/api/hex/erasures` takes hex.pm's notice that it erased an account it had
-named to us. The token proves
-which system is calling, and the request then runs as that system. So the
-boundary there is the same one as everywhere else, with a non-human on the
-other side of it. (`router.ex`, `hex_service_auth.ex`, `service.ex`)
+**Some actors are systems.** `Varsel.Service` defines one actor per internal
+system (`service.ex` lists them). Each is built only by the subsystem it
+names, carries no role, and may do exactly what the policies naming its
+system grant. `identity_claim` has several builders: the case changes that
+resolve a provider handle to an account.
+
+One of the actors sits on a request boundary. `/api/hex/reports` takes
+reports from hex.pm. hex.pm submits on a reporter's behalf, so it cannot
+present that reporter's credential. `/api/hex/erasures` takes hex.pm's notice
+that it erased an account it had named to us. An ES256 service token proves
+which system is calling, and the request then runs as that system:
+
+- A plug on the routes' own pipeline checks the token. Only that plug builds
+  the actor that `submit_report_from_hex` and the erasure actions demand.
+- The token's audience is the configured URL of the route it is posted to, so
+  a token for one route is refused at the other.
+- An absent or unparseable key set admits nobody.
+
+(`router.ex`, `hex_service_auth.ex`, `service_token.ex`, `service.ex`)
 
 **One route group authorizes on a token bound to one row.**
-`/api/github/manual/:id/request` and `/result` take no login. A POC who
-prepares a `GitHubManualRequest`, on the GitHub tab or on the cases console,
-gets a one-time token, shown once in a command. It is an AshAuthentication
-token of that POC with the purpose `github_manual`, a 15-minute life and the
-request's id as a claim, stored in the tokens table like every token the app
-mints. The library marks any purpose other than `user` unusable as a bearer
-credential, so it cannot stand in for a session. The controller finds the
-request by its id as the `github_manual` system, and the token then decides
-the step: it verifies, carries that purpose, names the request's user and
-the request, is stored with that purpose, and is not revoked. Recording the
-answer revokes it in the same transaction, and as the POC who prepared the
-request, through link and case actions that also demand the POC role and a
-stamp only that recording step sets. The request belongs to its token's row,
-so the token expunger, which deletes expired tokens every 12 hours, deletes
-the request with it. (`github_manual_request.ex`, `mint_token.ex`,
+`/api/github/manual/:id/request` and `/result` take no login. A POC prepares
+a `GitHubManualRequest` on the GitHub tab or on the cases console. Only a POC
+who may run the action the request stands in for, on that case or link,
+prepares one. An open names neither, since the case does not exist until the
+answer arrives. The POC role alone authorizes it, which is the question
+`open_from_github_advisory_attested` asks as well.
+
+The POC gets a one-time token, shown once in a command. The token:
+
+- is an AshAuthentication token of that POC with the purpose `github_manual`,
+- has a 15-minute life,
+- carries the request's id as a claim,
+- is stored in the tokens table like every token the app mints.
+
+The library marks any purpose other than `user` unusable as a bearer
+credential, so the token cannot stand in for a session. The controller finds
+the request by its id as the `github_manual` system, and the token then
+decides the step. The token must verify, carry that purpose, name the
+request's user and the request, be stored with that purpose, and not be
+revoked. Recording the answer revokes the token in the same transaction. The
+recording runs as the POC who prepared the request, through link and case
+actions that also demand the POC role and a stamp only that recording step
+sets. The request belongs to its token's row. The token expunger deletes
+expired tokens every 12 hours, and deletes the request with its token.
+(`github_manual_request.ex`, `may_run_action.ex`, `mint_token.ex`,
 `token_matches.ex`, `record_answer.ex`, `github_advisory_link.ex`)
 
 **The boundary is enforced in one place.** The router runs a single
-`:live_user` hook that resolves the actor and nothing else; it does not gate
-routes by role, and there is no route-level allowlist to keep in step with
-the policies. A caller who requests a page they may not have reaches the
-LiveView, the first action it runs refuses, and the refusal is what produces
-the error page. The console's own affordances are drawn the same way — a
-button appears because `Ash.can?` says the action would run, not because a
-role was matched in the template. The practical
-consequence for a triager: **a report that a UI element is visible to the
-wrong actor is a policy question, not a routing question**, and the same
-policy is what refuses the request behind it. (`router.ex`,
-`live_user_auth.ex`)
+`:live_user` hook that resolves the actor and does nothing else. It does not
+gate routes by role, and there is no route-level allowlist to keep in step
+with the policies. A caller who requests a page they may not have reaches the
+LiveView. The first action it runs refuses, and that refusal produces the
+error page. The console draws its own affordances the same way: a button
+appears because `Ash.can?` says the action would run. No template matches a
+role. (`router.ex`, `live_user_auth.ex`)
 
-**Refusal is not the only way a policy says no.** Ash policies come in two
-flavours and they fail differently. A *strict* check (`actor_present()`,
-`actor_attribute_equals`) is decided before any query runs and produces a
-`Forbidden` error; a *filter* check (`relates_to_actor_via`,
-`expr(id == ^actor(:id))`) authorizes the action and narrows the rows, so an
-unauthorized caller gets an **empty result, not an error**. Both are correct
-outcomes. The top-level private resources carry a strict policy on reads, so
-an anonymous read refuses outright rather than returning nothing.
+**Refusal is not the only way a policy says no.** Ash policies fail in two
+ways. A *strict* check (`actor_present()`, `actor_attribute_equals`) is
+decided before any query runs and produces a `Forbidden` error. A *filter*
+check (`relates_to_actor_via`, `expr(id == ^actor(:id))`) authorizes the
+action and narrows the rows, so an unauthorized caller gets an empty result,
+not an error. Both are correct outcomes. The top-level private resources
+carry a strict policy on reads, so an anonymous read is refused.
 
-**Those strict policies match reads only.** A policy that matches an action and
-grants is the whole decision for it, so a policy matching every action would
-decide every action no other policy names. Scoping the strict grants to
-`action_type(:read)` leaves each write to be named by a policy of its own, and
-an action no policy names is refused. **A new action on any resource is
-forbidden until someone writes a policy for it** — that is the property to
-check a report against, not the framework's default.
+**Those strict policies match reads only.** A policy that matches an action
+and grants is the whole decision for it. A policy that matched every action
+would decide every action no other policy names. The strict grants are scoped
+to `action_type(:read)`, so each write must be named by a policy of its own,
+and an action no policy names is refused. A new action on any resource is
+forbidden until someone writes a policy for it.
 
 **Updates on the three state-machine resources are the exception.** `Case`,
 `CveRecord` and `Proposal` each open with a policy that matches every update
 and grants on a valid transition (`AshStateMachine.Checks.ValidNextState`). A
-new update on one of them is therefore **permitted to everyone** until a
-policy names it. Each update that only a job may run is named in a policy that
+new update on one of them is therefore permitted to everyone until a policy
+names it. Each update that only a job may run is named in a policy that
 forbids it, so only the AshOban bypass reaches it.
 
-`Case`'s strict policy asks only that someone is signed in; *which* cases they
-may see is decided by the filter policy after it, so a role-less caller is
-**filtered to the cases they are assigned to or that a pre-disclosure list
-they subscribe to holds** — an empty list when there are none — rather than
-refused. `GitHubAdvisoryLink` and
-`CommentReaction` carry the same strict gate. Every other private resource (case children, proposals,
-comments) is filter-scoped the same way. Reading each
-resource as an anonymous actor and as a role-less one bears this out: the
-strict resources refuse the anonymous caller, the filter-scoped ones return
-zero of the rows that exist. **An "empty list" is therefore not evidence of a
-missing policy**, and
-a report premised on a private resource returning `{:ok, []}` rather than an
-error is out of model. (all `policies do` blocks)
+**A role-less caller is filtered, not refused.** `Case`'s strict policy asks
+only that someone is signed in. The filter policy after it decides which
+cases they may see. A role-less caller gets the cases they are assigned to,
+or that a pre-disclosure list they subscribe to holds. When there are none,
+the result is an empty list. `GitHubAdvisoryLink` and `CommentReaction` carry
+the same strict gate. Every other private resource (case children, proposals,
+comments) is filter-scoped the same way. A read of each resource as an
+anonymous actor and as a role-less one bears this out: the strict resources
+refuse the anonymous caller, and the filter-scoped ones return zero of the
+rows that exist. An empty list is therefore not evidence of a missing policy
+(`KNF-EMPTY`). A report premised on a private resource returning `{:ok, []}`
+rather than an error is out of model. (all `policies do` blocks)
 
 **A write can also fail because the row moved.** The three state-machine
-resources (`Case`, `CveRecord`, `Proposal`) carry an
-optimistic lock on their updates: a write binds to the version of the row the
-caller loaded, and if the row has changed since, the write fails with a
-stale-record error and the whole transaction rolls back — including anything a
-hook already did inside it. State-machine transitions are likewise validated
-against the stored row, not the caller's copy. Both are correct outcomes of
-concurrent editing, not races: the caller reloads and retries against current
-state. The updates outside the lock are `Case.refresh_derivation`, which
-rewrites only derived caches and runs nested inside `:publish`,
-`Case.grant_access` and `Case.report_to_github`, which write a child row and
-nothing on the case, `Case.set_predisclosure_lists` and
-`Case.sync_predisclosure_lists`, which write only the lists' join rows, and
-`Case.remind_disclosure_overdue`, which runs on a schedule and writes only its
-own bookkeeping. (`case.ex`, `cve_record.ex`, `proposal.ex`)
+resources (`Case`, `CveRecord`, `Proposal`) carry an optimistic lock on their
+updates. A write binds to the version of the row the caller loaded. If the
+row has changed since, the write fails with a stale-record error and the
+whole transaction rolls back, including anything a hook already did inside
+it. State-machine transitions are also validated against the stored row, not
+the caller's copy. Both are correct outcomes of concurrent editing: the
+caller reloads and retries against current state (`KNF-STALE`). Six `Case`
+updates are outside the lock:
+
+- `Case.refresh_derivation` rewrites only derived caches and runs nested
+  inside `:publish`.
+- `Case.grant_access` and `Case.report_to_github` write a child row and
+  nothing on the case.
+- `Case.set_predisclosure_lists` and `Case.sync_predisclosure_lists` write
+  only the lists' join rows.
+- `Case.remind_disclosure_overdue` runs on a schedule and writes only its own
+  bookkeeping.
+
+(`case.ex`, `cve_record.ex`, `proposal.ex`)
 
 **Every change is also written to an audit trail.** A versioned resource
 writes a version row for each change, with the changed fields and the acting
@@ -407,135 +421,125 @@ daily job deletes each version one month after it was written.
 
 **The websocket carries the same login requirement as `/gql`.** A socket has
 no `conn`, so `/ws/gql` authenticates the connection itself in `connect/3`,
-from an API key or an OAuth token in the connect params. The resolved actor
-is put into the
-Absinthe context, so policies apply to socket-borne documents as they do to
-posted ones. (`graphql_socket.ex`, `endpoint.ex`)
+from an API key or an OAuth token in the connect params. It puts the resolved
+actor into the Absinthe context, so policies apply to socket-borne documents
+as they do to posted ones. (`graphql_socket.ex`, `endpoint.ex`)
 
 **A socket's authority ends when its credential does.** A socket resolves its
-actor once at connect and keeps it, so withdrawal is pushed to the connection:
-deleting an API key closes the sockets it opened, a role change or account
-deletion closes that user's sockets, and a credential carrying an expiry (an
-OAuth token, or an API key with `expires_at`) closes its socket at that
-moment. (`socket_disconnect.ex`, `disconnect_sockets.ex`, `graphql_socket.ex`)
+actor once at connect and keeps it, so withdrawal is pushed to the
+connection:
+
+- Deleting an API key closes the sockets it opened.
+- A role change or account deletion closes that user's sockets.
+- A credential that carries an expiry (an OAuth token, or an API key with
+  `expires_at`) closes its socket at that moment.
+
+(`socket_disconnect.ex`, `disconnect_sockets.ex`, `graphql_socket.ex`)
 
 **Data flow across the boundary:**
 
-1. **Public read** — anonymous request → read action → policy filters to
+1. **Public read.** Anonymous request → read action → policy filters to
    `state == :published` (CVE) or `always()` (OSV/CWE/CAPEC) → serialized
    JSON/HTML. No write path. (`cve_record.ex`, `osv_record.ex`)
-2. **Report intake** — authenticated user → `Case.submit_report`
+2. **Report intake.** Authenticated user → `Case.submit_report`
    (`actor_present()`) → arbitrary `report_json` persisted, and a case in
    `:submitted` opened with the submitter assigned → a `report_submitted`
-   notification to every POC, in-app and as a content-free email per their
-   preferences; the payload itself never leaves the authenticated console
-   (`case.ex`, `take_report.ex`, `notifications/`). A maintainer submits a
-   GitHub advisory the same way through `Case.submit_from_github_advisory`:
-   the advisory is read from GitHub as them (§6), and the case opens with its
-   title and linked to it, with no report.
-3. **hex.pm report intake** — hex.pm (service token, no user) →
-   `Case.submit_report_from_hex` → report, and a case in `:submitted` that gives the
-   reporter and the maintainers hex.pm named access at once: an assignment
-   for a handle someone here owns, a case invite (and its email) for any
-   other. The invites carry **third-party email addresses for people who
-   never signed up here**: the app's only store of personal data about
-   non-users. (`P-CONTACT`; `hex_report_controller.ex`, `take_report.ex`,
-   `admit_named_people.ex`)
-4. **hex.pm erasure notice** — hex.pm (service token, no user) →
+   notification to every POC, in-app and as an email per their preferences
+   (`P-MAIL`). (`case.ex`, `take_report.ex`, `notifications/`) A maintainer
+   submits a GitHub advisory the same way through
+   `Case.submit_from_github_advisory`. The advisory is read from GitHub as
+   them (§6). The case opens with its title and linked to it, with no report.
+3. **hex.pm report intake.** hex.pm (service token, no user) →
+   `Case.submit_report_from_hex` → report, and a case in `:submitted`. The
+   reporter and the maintainers that hex.pm named get access to the case at
+   once: an assignment for a handle someone here owns, a case invite (and its
+   email) for any other. The invites carry third-party email addresses for
+   people who never signed up here. They are the app's only store of personal
+   data about non-users. (`P-CONTACT`; `hex_report_controller.ex`,
+   `take_report.ex`, `admit_named_people.ex`)
+4. **hex.pm erasure notice.** hex.pm (service token, no user) →
    `erase_hex_contact` → clears the address on the hex.pm case invites
    matching the username or address.
    (`hex_erasure_controller.ex`, `case_invite.ex`)
-5. **Manual GitHub request** — POC prepares a request on the GitHub tab of
+5. **Manual GitHub request.** POC prepares a request on the GitHub tab of
    a case whose repository has no App installation → the POC's terminal
    fetches the body (`GET …/request`), sends it to GitHub with `gh api` as
    the POC's own GitHub account, and posts GitHub's answer (`POST …/result`)
    → the answer is stored on the case's `GitHubAdvisoryLink`, as the POC.
    Varsel itself makes no GitHub request for it.
    (`github_manual_controller.ex`, `record_answer.ex`)
-6. **Editorial** — POC/assigned-supporter → case + child rows (facts) →
-   **render-time derivation clones `repo_url`** → rendered CNA container
-   (`derivation.ex`, `git_repo.ex`).
-7. **Publish** — POC → `request_publish` → Oban worker → **MITRE CVE
-   Services API** (outbound, authenticated with CNA API key)
-   (`cve_record.ex`, `mitre_cve_api.ex`).
+6. **Editorial.** POC/assigned-supporter → case + child rows (facts) →
+   render-time derivation clones `repo_url` → rendered CNA container.
+   (`derivation.ex`, `git_repo.ex`)
+7. **Publish.** POC → `request_publish` → Oban worker → MITRE CVE Services
+   API (outbound, authenticated with CNA API key).
+   (`cve_record.ex`, `mitre_cve_api.ex`)
 
 ### Reachability preconditions (the triager's first test)
 
-For a finding to be **in model**, it must be reachable at the privilege it
+For a finding to be in model, it must be reachable at the privilege it
 claims:
 
 - **Anonymous read surface** (HTML/JSON/feeds, the CWE browser, and the
-  unauthenticated LiveViews of §2) — reachable from anonymous HTTP. A finding is
-  in-model only if it lets an anonymous caller read a non-`published` record, or
-  read a resource whose policy is not `always()`-public. (GraphQL/MCP expose the
-  same reads but require a login, so a "public data over GraphQL/MCP" claim is
-  really an *authenticated*-read claim.)
-- **`repo_url` git egress** — reachable only by a **POC or a supporter
-  assigned to that case** (the `AffectedPackage` create/update policy is
+  unauthenticated LiveViews of §2). Reachable from anonymous HTTP. A finding
+  is in model only if it lets an anonymous caller read a non-`published`
+  record, or read a resource whose policy is not `always()`-public. GraphQL
+  and MCP expose the same reads but require a login, so a "public data over
+  GraphQL/MCP" claim is an authenticated-read claim.
+- **`repo_url` git egress.** Reachable only by a POC or a supporter assigned
+  to that case. The `AffectedPackage` create/update policy is
   `role == :poc OR (role == :supporter AND the row's case has a
-  CaseAssignment to the actor)`). An assigned user with **no role** can only
-  propose one, so a supporter or POC accepting the proposal is what reaches
-  the host. A finding here that assumes an *ordinary* authenticated user, an
-  assigned role-less collaborator, or an anonymous caller controls `repo_url`
-  is out of model. (`affected_package.ex`)
-- **CIMD `client_id` egress** (`/oauth/authorize`) — reachable by **anyone**,
-  and the lowest privilege from which Varsel can be made to open an outbound
-  connection. The caller picks the URL; the fetcher decides whether it is
-  reached (public-resolving https host, pinned connect, no redirects, bounded
-  body and time — §6). A finding here is in model at *anonymous* privilege,
-  and one that reaches a non-public address is in model outright. Volume is
-  §3. (`oauth2_server.ex`)
-- **Report intake** — reachable by **any authenticated user**. `report_json`
-  is fully attacker-controlled at that privilege; the downstream sink, the
-  triage UI, is the question.
+  CaseAssignment to the actor)`. An assigned user with no role can only
+  propose a `repo_url`, so the host is reached when a supporter or POC
+  accepts the proposal. A finding that assumes an ordinary authenticated
+  user, an assigned role-less collaborator, or an anonymous caller controls
+  `repo_url` is out of model. `P-EGRESS` and `D-PUBLIC-HOST` state which
+  hosts the egress reaches. (`affected_package.ex`)
+- **CIMD `client_id` egress** (`/oauth/authorize`). Reachable by anyone. It
+  is the lowest privilege from which Varsel can be made to open an outbound
+  connection. The caller picks the URL, and the fetcher decides whether it is
+  reached (§6). A finding here is in model at anonymous privilege, and one
+  that reaches a non-public address is in model outright. Volume is §3.
+  (`oauth2_server.ex`)
+- **Report intake.** Reachable by any authenticated user. `report_json` is
+  fully attacker-controlled at that privilege. The question is the downstream
+  sink, the triage UI.
 - **hex.pm report intake and erasure notice** (`POST /api/hex/reports`,
-  `POST /api/hex/erasures`) — reachable by **anyone holding a signing key
-  from the configured key set**, and by no one else. The ES256 service token
-  is checked by a plug on its own pipeline, which is the only thing that
-  builds the actor `submit_report_from_hex` and the erasure actions demand. Its
-  audience is the configured URL of the route it is posted to, so a token
-  for one route is refused at the other. A finding
-  premised on an *unauthenticated* caller reaching it is out of model unless
-  the token check itself is defeated; an absent or unparseable key set admits
-  nobody. Reaching the action from another surface gains nothing on its own,
-  since the actor is what it authorizes on.
-  (`hex_service_auth.ex`, `service_token.ex`, `service.ex`)
+  `POST /api/hex/erasures`). Reachable by anyone holding a signing key from
+  the configured key set, and by no one else. The service-actor paragraph
+  above states the token check. A finding premised on an unauthenticated
+  caller reaching it is out of model unless the token check itself is
+  defeated. Reaching the action from another surface gains nothing on its
+  own, since the actor is what it authorizes on.
 - **Manual GitHub request steps** (`GET /api/github/manual/:id/request`,
-  `POST /api/github/manual/:id/result`) — reachable by **anyone holding the
-  request's one-time token**, for 15 minutes and until its answer is
-  recorded. Only a POC who may run the action the request stands in for, on
-  that case or link, prepares one. An open names neither, since the case does
-  not exist until the answer arrives. The POC role alone authorizes it, which
-  is the question `open_from_github_advisory_attested` asks as well. The
-  holder can
-  read that request's body, which is case content a push or report would
-  send, and post one answer. A finding premised on reaching either step
-  without the token is out of model unless the token check itself is
-  defeated.
-  (`github_manual_request.ex`, `may_run_action.ex`, `token_matches.ex`)
+  `POST /api/github/manual/:id/result`). Reachable by anyone holding the
+  request's one-time token, for 15 minutes and until its answer is recorded.
+  The token paragraph above states who prepares a request and what the token
+  must satisfy. The holder can read that request's body, which is case
+  content a push or report would send, and post one answer. A finding
+  premised on reaching either step without the token is out of model unless
+  the token check itself is defeated.
 - **CVE validation** (`validate_cve_record`, `…_schema`, `…_cvelint`,
-  `…_hex_packages`, `…_eef`) — reachable by **any authenticated user**, over
-  GraphQL and MCP. These actions read nothing and write nothing: they take a
-  CVE record as an argument and report what is wrong with it, so there is no
-  state for a policy to protect and `Varsel.CVE.CveValidation` carries no
-  authorizer. The login gate on those two surfaces is the access control.
-  It is still the lowest privilege from which the **cvelint subprocess** and
-  **hex.pm egress** can be driven, with fully caller-supplied JSON, so a
-  finding in those sinks is in model at *authenticated-user* privilege — not
-  POC.
-- **Catalog sync / MITRE import** — the egress targets are compile-time
+  `…_hex_packages`, `…_eef`). Reachable by any authenticated user, over
+  GraphQL and MCP. These actions read nothing and write nothing. They take a
+  CVE record as an argument and report what is wrong with it. There is no
+  state for a policy to protect, so `Varsel.CVE.CveValidation` carries no
+  authorizer. The login gate on those two surfaces is the access control. It
+  is the lowest privilege from which the cvelint subprocess and hex.pm egress
+  can be driven, with fully caller-supplied JSON. A finding in those sinks is
+  in model at authenticated-user privilege, not POC.
+- **Catalog sync / MITRE import.** The egress targets are compile-time
   constants (the CWE/CAPEC/OTP-versions URLs) or an operator-configured
-  endpoint (`MITRE_CVE_API_BASE_URL`, and `HEX_BASE_URL` for hex.pm); no actor
-  picks where these requests go.
-  A finding premised on an *actor controlling those URLs* is out of model.
-- **CVE lifecycle writes** — POC-only. The one step reachable below POC is
+  endpoint (`MITRE_CVE_API_BASE_URL`, and `HEX_BASE_URL` for hex.pm). No
+  actor picks where these requests go. A finding premised on an actor
+  controlling those URLs is out of model.
+- **CVE lifecycle writes.** POC-only. The one step reachable below POC is
   the assignment of the next free CVE ID, which a supporter triggers on an
   assigned case through `Case.assign_cve_id` (§2).
 - **A visible button is not a reachable action.** The console decides what to
-  draw by asking the same policies that authorize the request, so the two
-  agree by construction rather than by upkeep. A
-  finding that an affordance is *shown* to the wrong actor is in model only if
-  the underlying action also runs for them; if the click is refused, the
+  draw by asking the same policies that authorize the request. A finding that
+  an affordance is shown to the wrong actor is in model only if the
+  underlying action also runs for them. If the click is refused, the
   affordance is a cosmetic defect, not an authorization one.
   (`case_detail_live.ex`, `cve_list_live.ex`)
 
