@@ -15,13 +15,15 @@ defmodule Varsel.CVE.MitreCveApi do
         api_key: "..."
   """
 
+  alias Varsel.CVE.MitreCveApi.Error
+
   @type cve_id :: String.t()
 
   @doc """
   Streams all CVE IDs owned by the configured org, fetching pages lazily.
 
   Each element is a CVE ID string. The stream halts on the first API error,
-  raising `RuntimeError`.
+  raising `Varsel.CVE.MitreCveApi.Error`.
   """
   @spec stream_ids() :: Enumerable.t()
   def stream_ids do
@@ -103,7 +105,7 @@ defmodule Varsel.CVE.MitreCveApi do
   Streams all CVE reservations in the `RESERVED` state owned by the configured org.
 
   Each element is the raw reservation JSON object from the MITRE API. The stream halts
-  on the first API error, raising `RuntimeError`.
+  on the first API error, raising `Varsel.CVE.MitreCveApi.Error`.
   """
   @spec stream_reserved_ids() :: Enumerable.t()
   def stream_reserved_ids do
@@ -114,7 +116,7 @@ defmodule Varsel.CVE.MitreCveApi do
   Streams all CVE IDs in the `REJECTED` state owned by the configured org.
 
   Each element is a CVE ID string. The stream halts on the first API error,
-  raising `RuntimeError`.
+  raising `Varsel.CVE.MitreCveApi.Error`.
   """
   @spec stream_rejected_ids() :: Enumerable.t()
   def stream_rejected_ids do
@@ -133,10 +135,10 @@ defmodule Varsel.CVE.MitreCveApi do
         {cve_ids, next}
 
       {:ok, %{status: status, body: body}} ->
-        raise "MITRE API error listing rejected CVE IDs: #{format_error(status, body)}"
+        raise Error, operation: "Listing rejected CVE IDs", reason: format_error(status, body)
 
       {:error, exception} ->
-        raise "MITRE API error listing rejected CVE IDs: #{Exception.message(exception)}"
+        raise Error, operation: "Listing rejected CVE IDs", reason: Exception.message(exception)
     end
   end
 
@@ -220,10 +222,14 @@ defmodule Varsel.CVE.MitreCveApi do
         {ids, next}
 
       {:ok, %{status: status, body: body}} ->
-        raise "MITRE API error listing CVE IDs (state=#{state}): #{format_error(status, body)}"
+        raise Error,
+          operation: "Listing CVE IDs (state=#{state})",
+          reason: format_error(status, body)
 
       {:error, exception} ->
-        raise "MITRE API error listing CVE IDs (state=#{state}): #{Exception.message(exception)}"
+        raise Error,
+          operation: "Listing CVE IDs (state=#{state})",
+          reason: Exception.message(exception)
     end
   end
 

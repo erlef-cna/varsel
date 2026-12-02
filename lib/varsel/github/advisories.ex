@@ -15,7 +15,8 @@ defmodule Varsel.GitHub.Advisories do
   a token only published advisories on public repositories answer. Writes
   always carry a token: GitHub attributes them to its holder and decides
   whether they may. `Varsel.GitHub.Credentials` decides which token. A token
-  GitHub no longer accepts answers `{:error, :unauthorized}`.
+  GitHub no longer accepts answers `{:error, :unauthorized}`. A 403 that
+  GitHub marks as a used-up rate limit answers `{:error, :rate_limited}`.
   """
 
   alias Varsel.GitHub.Client
@@ -30,7 +31,7 @@ defmodule Varsel.GitHub.Advisories do
   @type ref ::
           %{ghsa_id: String.t(), owner: String.t(), repo: String.t()} | %{ghsa_id: String.t()}
 
-  @type result :: {:ok, map()} | :not_found | {:error, :unauthorized | term()}
+  @type result :: {:ok, map()} | :not_found | {:error, :unauthorized | :rate_limited | term()}
 
   @doc """
   Reads a pasted advisory address: a bare GHSA id, a repository advisory URL
@@ -195,9 +196,20 @@ defmodule Varsel.GitHub.Advisories do
   defp translate({:ok, %Req.Response{status: 401}}), do: {:error, :unauthorized}
   defp translate({:ok, %Req.Response{status: 404}}), do: :not_found
 
-  defp translate({:ok, %Req.Response{status: status, body: body}}), do: {:error, {:http, status, body}}
+  defp translate({:ok, %Req.Response{status: status, body: body} = response}) do
+    if status == 403 and rate_limited?(response),
+      do: {:error, :rate_limited},
+      else: {:error, {:http, status, body}}
+  end
 
   defp translate({:error, exception}), do: {:error, exception}
+
+  # GitHub marks a primary limit with `x-ratelimit-remaining: 0` and a
+  # secondary limit with `retry-after`.
+  defp rate_limited?(response) do
+    Req.Response.get_header(response, "x-ratelimit-remaining") == ["0"] or
+      Req.Response.get_header(response, "retry-after") != []
+  end
 
   defp req(nil), do: Client.api()
   defp req(token) when is_binary(token), do: Client.api(auth: {:bearer, token})

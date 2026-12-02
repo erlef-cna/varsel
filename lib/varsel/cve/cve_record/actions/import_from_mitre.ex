@@ -24,8 +24,13 @@ defmodule Varsel.CVE.CveRecord.Actions.ImportFromMitre do
     MitreCveApi.stream_ids()
     |> Stream.reject(&skip?(&1, protected_ids))
     |> Enum.map(fn cve_id ->
-      {:ok, cve_json} = MitreCveApi.get(cve_id)
-      %{cve_json: cve_json}
+      case MitreCveApi.get(cve_id) do
+        {:ok, cve_json} ->
+          %{cve_json: cve_json}
+
+        {:error, reason} ->
+          raise MitreCveApi.Error, operation: "Fetching #{cve_id}", reason: reason
+      end
     end)
     |> Enum.chunk_every(100)
     |> Enum.each(fn chunk ->
@@ -33,6 +38,8 @@ defmodule Varsel.CVE.CveRecord.Actions.ImportFromMitre do
     end)
 
     {:ok, :ok}
+  rescue
+    error in MitreCveApi.Error -> {:error, error}
   end
 
   # Warning and GET-saving only: a row that enters a protected state after this

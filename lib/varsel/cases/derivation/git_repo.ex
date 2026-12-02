@@ -17,7 +17,8 @@ defmodule Varsel.Cases.Derivation.GitRepo do
   came from. One slow repository blocks only its own server.
 
   A server that runs past its work timeout or outgrows its memory limit is
-  killed, and its callers get `{:error, :resource_limit_exceeded}`.
+  killed, and its callers get `{:error, :resource_limit_exceeded}`. A caller
+  that waits past the call timeout gets `{:error, :timeout}`.
   """
 
   @behaviour Varsel.Cases.Derivation.GitBackend
@@ -74,6 +75,10 @@ defmodule Varsel.Cases.Derivation.GitRepo do
     # repository would run into the same bound.
     :exit, {:killed, {GenServer, :call, _args}} ->
       {:error, :resource_limit_exceeded}
+
+    # The server is still at work for another caller's request.
+    :exit, {:timeout, {GenServer, :call, _args}} ->
+      {:error, :timeout}
   end
 
   defp call_timeout, do: Server.work_timeout() + @call_margin

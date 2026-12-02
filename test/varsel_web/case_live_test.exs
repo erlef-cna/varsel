@@ -1483,6 +1483,32 @@ defmodule VarselWeb.CaseLiveTest do
   end
 
   describe "case detail" do
+    test "a derivation the actor may no longer run says why it failed", %{
+      conn: conn,
+      poc: poc,
+      supporter: supporter
+    } do
+      case_record = Fixtures.open_case(poc, %{title: "Derive refused"})
+      Fixtures.add_affected_package(poc, case_record)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+
+      {:ok, lv, _html} = conn |> log_in(supporter) |> live(~p"/cases/#{case_record.id}")
+
+      # The row is deleted in the database, so no notification reloads the
+      # page before the click.
+      Varsel.Repo.query!(
+        "DELETE FROM case_assignments WHERE case_id = $1 AND user_id = $2",
+        [Ecto.UUID.dump!(case_record.id), Ecto.UUID.dump!(supporter.id)]
+      )
+
+      lv |> element(~s(button[phx-click="refresh_derivation"])) |> render_click()
+      render_async(lv, 5000)
+
+      assert has_element?(lv, "#flash-error", "Deriving failed:")
+      refute has_element?(lv, "#flash-error", "Unexpected error")
+      assert has_element?(lv, ~s(button[phx-click="refresh_derivation"]), "Derive the case")
+    end
+
     test "view mode renders markdown content and cached derived ranges", %{conn: conn, poc: poc} do
       case_record =
         Fixtures.open_case(poc, %{

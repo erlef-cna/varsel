@@ -176,6 +176,52 @@ defmodule VarselWeb.CaseRecordLiveTest do
     end
   end
 
+  describe "a case that stops being readable while the page is open" do
+    # The row is deleted in the database, so no notification reloads the page
+    # before the next render asks for the case.
+    defp lose_access(case_record, user) do
+      Varsel.Repo.query!(
+        "DELETE FROM case_assignments WHERE case_id = $1 AND user_id = $2",
+        [Ecto.UUID.dump!(case_record.id), Ecto.UUID.dump!(user.id)]
+      )
+    end
+
+    test "a re-render says why it failed", %{conn: conn, poc: poc} do
+      reader = Fixtures.register_user("case_record_lost_render")
+      case_record = Fixtures.open_case(poc, %{title: "Lost case", description_md: "desc"})
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: reader.id}, actor: poc)
+
+      {:ok, lv, _html} = conn |> log_in(reader) |> live(~p"/cases/#{case_record.id}/cve")
+      render_async(lv, @render_timeout)
+
+      lose_access(case_record, reader)
+      lv |> element("button", "Re-render") |> render_click()
+      render_async(lv, @render_timeout)
+
+      assert has_element?(lv, "#flash-error", "Rendering failed:")
+      refute has_element?(lv, "#flash-error", "Unexpected error")
+    end
+
+    test "a diff says why it failed", %{conn: conn, poc: poc} do
+      year = Date.utc_today().year
+      reader = Fixtures.register_user("case_record_lost_diff")
+      cve_record = Fixtures.published_cve_record("CVE-#{year}-55561", "Old title")
+      case_record = Fixtures.open_case(poc, %{title: "New title"})
+      link_published_record(case_record, cve_record)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: reader.id}, actor: poc)
+
+      {:ok, lv, _html} = conn |> log_in(reader) |> live(~p"/cases/#{case_record.id}/cve")
+      render_async(lv, @render_timeout)
+
+      lose_access(case_record, reader)
+      lv |> element("a", "Diff to published") |> render_click()
+      render_async(lv, @render_timeout)
+
+      assert has_element?(lv, "#flash-error", "Diff failed:")
+      refute has_element?(lv, "#flash-error", "Unexpected error")
+    end
+  end
+
   describe "CVE tab" do
     test "shows the open, syntax-tinted CNA container", %{conn: conn, poc: poc} do
       case_record = Fixtures.open_case(poc, %{title: "JSON case", description_md: "desc"})

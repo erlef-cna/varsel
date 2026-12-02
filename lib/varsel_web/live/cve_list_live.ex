@@ -184,24 +184,7 @@ defmodule VarselWeb.CveListLive do
     socket =
       socket
       |> assign(mitre_sync: :running)
-      |> start_async(:mitre_sync, fn ->
-        CVE.import_cves_from_mitre!(%{}, actor: actor)
-        CVE.sync_reserved_cves_from_mitre!(%{}, actor: actor)
-
-        CveRecord
-        |> Ash.Query.filter(state == :published)
-        |> CVE.sync_cve_record_from_mitre!(%{},
-          actor: actor,
-          bulk_options: [
-            notify?: true,
-            return_errors?: true,
-            strategy: :stream,
-            allow_stream_with: :full_read
-          ]
-        )
-
-        :ok
-      end)
+      |> start_async(:mitre_sync, fn -> sync_with_mitre(actor) end)
 
     {:noreply, socket}
   end
@@ -384,11 +367,52 @@ defmodule VarselWeb.CveListLive do
     {:noreply, assign(socket, mitre_sync: :done)}
   end
 
-  def handle_async(:mitre_sync, {:exit, reason}, socket) do
+  def handle_async(:mitre_sync, {:ok, {:error, step, error}}, socket) do
     {:noreply,
      socket
      |> assign(mitre_sync: :idle)
-     |> put_flash(:error, "MITRE sync failed: #{Exception.format_exit(reason)}")}
+     |> put_flash(
+       :error,
+       "MITRE sync failed while #{mitre_sync_step(step)}: #{errors_to_string(error)}"
+     )}
+  end
+
+  def handle_async(:mitre_sync, {:exit, _reason}, socket) do
+    {:noreply,
+     socket
+     |> assign(mitre_sync: :idle)
+     |> put_flash(:error, unexpected_error())}
+  end
+
+  defp mitre_sync_step(:import), do: "importing published records"
+  defp mitre_sync_step(:pool), do: "syncing the reserved pool"
+  defp mitre_sync_step(:records), do: "syncing the published records"
+
+  # The steps run in order, and the first that fails ends the sync.
+  defp sync_with_mitre(actor) do
+    with {:import, {:ok, _result}} <- {:import, CVE.import_cves_from_mitre(%{}, actor: actor)},
+         {:pool, {:ok, _result}} <- {:pool, CVE.sync_reserved_cves_from_mitre(%{}, actor: actor)},
+         {:records, %Ash.BulkResult{status: :success}} <-
+           {:records, sync_published_records(actor)} do
+      :ok
+    else
+      {step, {:error, error}} -> {:error, step, error}
+      {:records, %Ash.BulkResult{errors: errors}} -> {:error, :records, errors}
+    end
+  end
+
+  defp sync_published_records(actor) do
+    CveRecord
+    |> Ash.Query.filter(state == :published)
+    |> CVE.sync_cve_record_from_mitre(%{},
+      actor: actor,
+      bulk_options: [
+        notify?: true,
+        return_errors?: true,
+        strategy: :stream,
+        allow_stream_with: :full_read
+      ]
+    )
   end
 
   @impl Phoenix.LiveView

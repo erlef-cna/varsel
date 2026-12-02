@@ -31,5 +31,7 @@ defmodule Varsel.CVE.CveRecord.Actions.SyncReservedFromMitre do
     end)
 
     {:ok, :ok}
+  rescue
+    error in MitreCveApi.Error -> {:error, error}
   end
 end

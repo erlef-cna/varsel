@@ -26,12 +26,12 @@ defmodule Varsel.Cases.Comment.Changes.CrossPostToGitHub do
   alias Ash.Changeset
   alias Ash.Resource.Change
   alias Varsel.Cases.Comment.Mentions
+  alias Varsel.Cases.GitHubAdvisory.Refusal
   alias Varsel.Cases.GitHubAdvisoryLink
   alias Varsel.GitHub.Advisories
   alias Varsel.GitHub.Credentials
 
   require Ash.Query
-  require Logger
 
   @impl Change
   def change(changeset, _opts, context) do
@@ -105,13 +105,15 @@ defmodule Varsel.Cases.Comment.Changes.CrossPostToGitHub do
   defp answer({_kind, {:error, :unauthorized}}, link),
     do: {:error, "could not be written to #{link.ghsa_id}: GitHub no longer accepts the credential"}
 
-  # The author can act on neither GitHub's status code nor its body, and a
-  # raw term in a form error reads as a crash. What they can act on is that
-  # the comment is theirs to post again, or to post here alone.
-  defp answer({_kind, {:error, reason}}, link) do
-    Logger.warning("GitHub refused a comment on #{link.ghsa_id}: #{inspect(reason)}")
+  defp answer({kind, {:error, _reason} = answer}, link) do
+    cause =
+      Refusal.cause(answer,
+        by: kind,
+        to: "comment on the advisory",
+        on: "#{link.owner}/#{link.repo}"
+      )
 
-    {:error, "could not be written to #{link.ghsa_id}: GitHub refused it. Nothing was posted"}
+    {:error, "could not be written to #{link.ghsa_id}: #{cause}. Nothing was posted"}
   end
 
   defp answer({:no_credential, reason}, _link), do: {:error, Credentials.message(reason)}

@@ -32,8 +32,6 @@ defmodule VarselWeb.CaseGitHubLive do
   alias Varsel.GitHub.UserToken
   alias VarselWeb.CaseLifecycle
 
-  require Logger
-
   @github_requests ["refresh_advisory", "push_advisory", "add_collaborator", "report_to_github"]
 
   @impl Phoenix.LiveView
@@ -632,8 +630,7 @@ defmodule VarselWeb.CaseGitHubLive do
 
   def handle_async(:reach, {:ok, reach}, socket), do: {:noreply, socket |> assign(reach: reach) |> assign_gh_offers()}
 
-  def handle_async(:reach, {:exit, reason}, socket) do
-    Logger.warning("Reach lookup for case #{socket.assigns.case_id} exited: #{inspect(reason)}")
+  def handle_async(:reach, {:exit, _reason}, socket) do
     {:noreply, socket |> assign(reach: :unknown) |> assign_gh_offers()}
   end
 
@@ -666,11 +663,11 @@ defmodule VarselWeb.CaseGitHubLive do
 
   def handle_async(:report_targets, {:exit, _reason}, socket), do: {:noreply, socket}
 
-  def handle_async(task, {:exit, reason}, socket) when task in [:refresh, :push, :add_collaborator, :report] do
+  def handle_async(task, {:exit, _reason}, socket) when task in [:refresh, :push, :add_collaborator, :report] do
     {:noreply,
      socket
      |> assign(busy?: false)
-     |> put_flash(:error, "GitHub request failed: #{Exception.format_exit(reason)}")}
+     |> put_flash(:error, unexpected_error())}
   end
 
   @impl Phoenix.LiveView

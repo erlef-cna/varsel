@@ -1006,7 +1006,9 @@ none of the authorization properties, by construction rather than by defect.
    once. Token `jti` and key hashes are `sensitive?`; error redaction is on
    (`redact_sensitive_values_in_errors?: true`). Phoenix filters a logged
    parameter whose name contains `password`, `token`, `api_key`, `secret`,
-   `code` or `assertion`.
+   `code` or `assertion`. One part of the log is outside this property: the
+   crash report that the runtime writes for a failed process can carry the
+   argument values of the failing call.
    - *Violation symptom:* a recoverable key/secret appears in the DB, a log,
      or an error response.
    - *Tier:* `security-critical`.

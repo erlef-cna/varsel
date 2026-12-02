@@ -277,7 +277,12 @@ defmodule VarselWeb.CaseGitHubLiveTest do
     lv |> element("#diff-title button", "Push") |> render_click()
     render_async(lv)
 
-    assert has_element?(lv, "#flash-error", "was refused by GitHub: Not allowed")
+    assert has_element?(
+             lv,
+             "#flash-error",
+             "does not have permission to update the advisory on acme/acme_lib (GitHub: Not allowed)"
+           )
+
     assert has_element?(lv, "#diff-title button", "Push")
   end
 
@@ -537,7 +542,7 @@ defmodule VarselWeb.CaseGitHubLiveTest do
 
     render_async(lv)
 
-    assert has_element?(lv, "#report-advisory-form", "was refused by GitHub: Not allowed")
+    assert has_element?(lv, "#report-advisory-form", "on acme/acme_lib (GitHub: Not allowed)")
     refute has_element?(lv, "#github-advisory")
   end
 
@@ -734,6 +739,41 @@ defmodule VarselWeb.CaseGitHubLiveTest do
       assert has_element?(lv, "#flash-info", "Added as a collaborator on the advisory.")
       assert has_element?(lv, "#access-advisory-live-alice", "same")
       refute has_element?(lv, "#access-advisory-live-alice button")
+    end
+
+    test "a refused collaborator says who lacks the permission", %{
+      conn: conn,
+      poc: poc,
+      case: case_record
+    } do
+      GitHubApi.stub(fn conn ->
+        case {conn.method, conn.path_info} do
+          {"PATCH", _path} ->
+            conn
+            |> Plug.Conn.put_status(403)
+            |> Req.Test.json(%{"message" => "Resource not accessible by integration"})
+
+          {"GET", ["repos" | _rest]} ->
+            Req.Test.json(conn, hex_advisory())
+
+          {"GET", _orgs} ->
+            Req.Test.json(conn, [])
+        end
+      end)
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/github")
+      render_async(lv)
+
+      lv |> element("#access-advisory-live-alice button", "Add on GitHub") |> render_click()
+      render_async(lv)
+
+      assert has_element?(
+               lv,
+               "#flash-error",
+               "does not have permission to add advisory-live-alice as a collaborator on acme/acme_lib"
+             )
+
+      assert has_element?(lv, "#access-advisory-live-alice button", "Add on GitHub")
     end
 
     test "anyone but a POC sees the people without buttons", %{
