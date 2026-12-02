@@ -37,8 +37,8 @@ defmodule VarselWeb.Storybook.Case.CaseActions do
       },
       %Variation{
         id: :published,
-        description: "A published case can only be reopened for an amendment.",
-        attributes: %{actions: [:reopen]}
+        description: "A published case can be reopened or rechecked for drift.",
+        attributes: %{actions: [:reopen, :recheck_drift]}
       },
       %Variation{
         id: :none,

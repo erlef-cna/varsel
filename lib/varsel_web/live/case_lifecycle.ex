@@ -184,7 +184,7 @@ defmodule VarselWeb.CaseLifecycle do
   end
 
   defp handle_event("lifecycle", %{"action" => action}, socket)
-       when action in ~w(request_review request_changes approve reopen triage accept withdraw) do
+       when action in ~w(request_review request_changes approve reopen triage accept withdraw recheck_drift) do
     {fun, done} = lifecycle_action(action)
 
     socket =
@@ -333,6 +333,8 @@ defmodule VarselWeb.CaseLifecycle do
   defp lifecycle_action("accept"), do: {&Cases.accept_case/2, "Case accepted."}
   defp lifecycle_action("withdraw"), do: {&Cases.withdraw_case/2, "Report withdrawn."}
 
+  defp lifecycle_action("recheck_drift"), do: {&Cases.recheck_case_drift/2, "Drift recheck queued."}
+
   # The cases this one may merge into: open ones the actor can read, matched
   # as the board search matches them.
   defp merge_search(socket, query, selected \\ nil) do
@@ -371,7 +373,7 @@ defmodule VarselWeb.CaseLifecycle do
   defp presence(value), do: if(String.trim(value) == "", do: nil, else: value)
 
   @actions ~w(accept triage withdraw assign_cve_id request_review request_changes approve publish
-              reopen split merge reject close)a
+              reopen recheck_drift split merge reject close)a
 
   @doc """
   Renders the lifecycle actions the actor may take on the case. Publishing is
@@ -418,6 +420,9 @@ defmodule VarselWeb.CaseLifecycle do
   defp offered?(:publish, actor, case_record, _tab), do: Cases.can_publish_case?(actor, case_record, validate?: true)
 
   defp offered?(:reopen, actor, case_record, _tab), do: Cases.can_reopen_case?(actor, case_record, validate?: true)
+
+  defp offered?(:recheck_drift, actor, case_record, _tab),
+    do: Cases.can_recheck_case_drift?(actor, case_record, validate?: true)
 
   defp offered?(:split, actor, case_record, _tab), do: Cases.can_split_case?(actor, case_record.id, %{}, validate?: true)
 
