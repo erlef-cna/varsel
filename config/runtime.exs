@@ -170,7 +170,17 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  host =
+    case String.trim(System.get_env("PHX_HOST", "")) do
+      "" ->
+        raise """
+        environment variable PHX_HOST is missing.
+        Set it to the public host name of this deployment, for example cna.erlef.org
+        """
+
+      host ->
+        host
+    end
 
   smtp_relay_host =
     System.get_env("SMTP_RELAY_HOST") ||
