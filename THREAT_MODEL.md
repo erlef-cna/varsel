@@ -635,7 +635,8 @@ lookups and the OTP versions table do.
   - To the public https host that a case's `repo_url` names, during
     derivation (§6).
 
-  Each GitHub request carries one of the credentials above.
+  Each GitHub request carries one of the credentials above, or none where
+  the App is not configured.
 - **Spawns a subprocess:** yes, the `cvelint` binary (`P-NO-SHELL`).
   (`cvelint.ex`)
 - **Sends email:** yes, through SMTP. A notification goes to a user's
@@ -683,40 +684,40 @@ them as operator obligations.
 ## 6. Assumptions about inputs
 
 **Default trust posture.** All Ash action parameters are treated as
-attacker-controlled at the privilege of the actor allowed to call the action;
-Ash validates types and the policies gate who calls what. The exceptions
-worth tabulating — where the *content* of an input reaches a sensitive sink —
-are below.
+attacker-controlled at the privilege of the actor allowed to call the action.
+Ash validates types, and the policies gate who calls what. The table lists
+the exceptions worth tabulating: the places where the *content* of an input
+reaches a sensitive sink.
 
-`Control kind` names what the actor actually controls, because the answer
-changes the disposition: controlling a payload's bytes is a different finding
-from controlling only its size.
+`Control kind` names what the actor controls. It changes the disposition:
+control of a payload's bytes is a different finding from control of its size
+alone.
 
 | Surface | Parameter | Control kind | Attacker-controllable? | Sink / caller must |
 | --- | --- | --- | --- | --- |
-| `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | **Yes — any authenticated user** | Persisted (size-capped, and rate-capped for a role-less reporter — §8); triage UI (escaped, §6a/§8). The resulting notification emails are content-free (link only), so the payload never leaves the authenticated console. |
-| `Case.submit_report_from_hex` (`/api/hex/reports`) | `summary`, `description`, `package` | data + size | **Yes — whoever holds a configured signing key**, on behalf of a hex.pm user who is not authenticated here | Persisted whole in `report_json`; same triage UI and content-free notification emails as a web report. |
-| `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | **Yes — same** | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report, and a later hex sign-in with it makes that account the reporter. hex.pm asserts these people are real and their addresses verified; we store the assertion, not a verified fact (§7) |
-| `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | **Yes — whoever holds a configured signing key** | Clears `email` on every hex.pm invite matching either, cancelling an invite email not yet sent. Nothing else is written and nothing is returned, so a key holder can blank any hex.pm-named person's address and learns nothing (§10 item 10) |
-| `Comment.post` | the mentions in `body` (`[@name](mention:<id>)`) | resource name | **Yes — POC / assigned user**, naming any account id | Name who gets a `:mentioned` notification. Only a POC or a user assigned to the case is notified, so a mention tells no one outside the case that it exists, and the notification is content-free like every other (`fan_out.ex`, `mentions.ex`) |
-| GitHub comment poll (`Comment.sync_from_github`) | the body, author login and URL of each comment on a linked advisory | data | **Yes — whoever may comment on that advisory at GitHub**, who need not have an account here | Stored as a case comment, length-bound (§8), and rendered through the comment sink of §6a. A new or changed comment raises a content-free notification to the case's people (`sync_comments.ex`) |
-| `Case.grant_access` / `CaseInvite.invite` | `email` | data | **Yes — POC / assigned supporter only** | One outbound invite email to that address, accepted only when the handle's provider lists no address for the account and refused when it lists a different one. An address needs an `@` and no whitespace or control character (`Varsel.Types.Email`). One email per address per case (`resolve_contact.ex`) |
-| `AffectedPackage` create/update | `repo_url` | resource name | **Yes — POC / assigned supporter only**; constrained to `https://` and to a host that resolves to a public address | `Exgit.clone(repo_url)` → outbound https git egress to a public host (§4, §9) |
-| `AffectedPackage` create/update | the repository *contents* at that `repo_url` | data + size | **Yes — whoever runs that host**, who need not hold a role here (§7) | Commit graph fetched and walked in memory, bounded per derivation (§8); parsed by `exgit` (§6b). The repository's release tags decide the affected versions that the case renders into the published CVE and OSV record (`reachability.ex`) |
-| `Case.report_to_github` | `owner`, `repo`, `description` | resource name + data | **Yes — POC / assigned supporter only**, on an unlinked case in `:draft` or `:review`, decided before the write (`case.ex`) | `owner` and `repo` become path segments of one `api.github.com` read and one write, encoded; the host is fixed. The client refuses a path parameter that is `.`, `..` or holds a character outside GitHub's name set (`Varsel.GitHub.Client`). The read asks whether the caller administers the repository. The write then carries the description and the case's content to that repository's maintainers as a private vulnerability report, or opens a draft advisory there when the caller administers it. Both follow the caller-first rule (§5). A POC's fallback opens a draft advisory directly, with the App's installation token on that repository (`report_to_github.ex`, `credentials.ex`, `repositories.ex`, `advisories.ex`) |
-| `Case.open_from_github_advisory` / `Case.submit_from_github_advisory` / `GitHubAdvisoryLink.link` | `advisory_url` | resource name | **Yes — POC / supporter** (open), **any authenticated user** (submit), or **POC / assigned supporter** (link) (`case.ex`, `github_advisory_link.ex`) | A submission takes only a repository advisory and writes only its title onto the case. A role-less caller has no credential but their own token, so a submission reads only what their own GitHub login sees on a repository the App's installation reaches them on (`advisory_url.ex`). Parsed into the owner, repository and GHSA id of one `api.github.com` read, path-encoded; the host is fixed. A repository advisory is read under the caller-first rule (§5). A global database entry is read with the home organization's installation token (`credentials.ex`). The answer is stored whole on the link and compared as data (`fetch.ex`, `advisories.ex`, `store_advisory.ex`). Opening a case from it writes the advisory's prose into the case markdown, which renders through the sanitizing sinks of §6a like prose imported from a CVE record, and its logins into credit handles confirmed at GitHub like hand-entered ones (`import.ex`, `resolve_credited_user.ex`) |
-| `GitHubManualRequest.complete` (`/api/github/manual/:id/result`) | the posted JSON, GitHub's answer as the command relays it | data + size | **Yes — whoever holds the request's one-time token** (§4), on the POC's attestation that it is GitHub's answer; nothing reads it again from GitHub | JSON only, bounded by the endpoint parser like every request body. Accepted only as an advisory whose `html_url` names the request's repository and, where the request names one, its GHSA id. Then stored whole on the case's link as the POC, as a read from GitHub is, and on a pull its fields taken onto the case through the case's own actions. It reaches the same diff and the same sanitizing sinks of §6a as an advisory Varsel read itself (`answer_names_request.ex`, `record_answer.ex`, `store_advisory.ex`, `pull.ex`) |
-| `VersionEvent` | `commit_sha` | data | Yes — POC / assigned supporter | Regex-constrained to hex SHA before git use (`affected_package.ex`) |
+| `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | Yes: any authenticated user | Persisted, with a size cap and, for a role-less reporter, a rate cap (`P-INTAKE`). Shown escaped in the triage UI (§6a). The notification emails carry no content (`P-MAIL`), so the payload never leaves the authenticated console. |
+| `Case.submit_report_from_hex` (`/api/hex/reports`) | `summary`, `description`, `package` | data + size | Yes: whoever holds a configured signing key, on behalf of a hex.pm user who is not authenticated here | Persisted whole in `report_json`. Same triage UI and notification emails as a web report. |
+| `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | Yes: same | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report. A later hex sign-in with it makes that account the reporter. hex.pm asserts that these people are real and their addresses verified. We store the assertion, not a verified fact (§7) |
+| `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | Yes: whoever holds a configured signing key | Clears `email` on every hex.pm invite matching either, which cancels an invite email not yet sent. Nothing else is written and nothing is returned. A key holder can blank any hex.pm-named person's address and learns nothing (§10 item 10) |
+| `Comment.post` | the mentions in `body` (`[@name](mention:<id>)`) | resource name | Yes: POC / assigned user, naming any account id | Name who gets a `:mentioned` notification. Only a POC or a user assigned to the case is notified, so a mention tells no one outside the case that it exists. The notification is content-free like every other (`fan_out.ex`, `mentions.ex`) |
+| GitHub comment poll (`Comment.sync_from_github`) | the body, author login and URL of each comment on a linked advisory | data | Yes: whoever may comment on that advisory at GitHub, who need not have an account here | Stored as a case comment, length-bound (`P-BOUNDS`), and rendered through the comment sink of §6a. A new or changed comment raises a content-free notification to the case's people (`sync_comments.ex`) |
+| `Case.grant_access` / `CaseInvite.invite` | `email` | data | Yes: POC / assigned supporter only | One outbound invite email to that address. The address is accepted only when the handle's provider lists no address for the account, and refused when it lists a different one. An address needs an `@` and no whitespace or control character (`Varsel.Types.Email`). One email per address per case (`resolve_contact.ex`) |
+| `AffectedPackage` create/update | `repo_url` | resource name | Yes: POC / assigned supporter only. Constrained to `https://` and a publicly resolving host (`P-EGRESS`) | `Exgit.clone(repo_url)` → outbound https git egress to a public host (§4, `D-PUBLIC-HOST`) |
+| `AffectedPackage` create/update | the repository *contents* at that `repo_url` | data + size | Yes: whoever runs that host, who need not hold a role here (§7) | Commit graph fetched and walked in memory, bounded per derivation (`P-BOUNDS`). Parsed by `exgit` (§6b). The repository's release tags decide the affected versions that the case renders into the published CVE and OSV record (`reachability.ex`) |
+| `Case.report_to_github` | `owner`, `repo`, `description` | resource name + data | Yes: POC / assigned supporter only, on an unlinked case in `:draft` or `:review`, decided before the write (`case.ex`) | `owner` and `repo` become path segments of one `api.github.com` read and one write, encoded. The host is fixed. The client refuses a path parameter that is `.`, `..` or holds a character outside GitHub's name set (`Varsel.GitHub.Client`). The read asks whether the caller administers the repository. The write then carries the description and the case's content to that repository's maintainers as a private vulnerability report, or opens a draft advisory there when the caller administers it. Both follow the caller-first rule (§5). A POC's fallback opens a draft advisory directly, with the App's installation token on that repository (`report_to_github.ex`, `credentials.ex`, `repositories.ex`, `advisories.ex`) |
+| `Case.open_from_github_advisory` / `Case.submit_from_github_advisory` / `GitHubAdvisoryLink.link` | `advisory_url` | resource name | Yes: POC / supporter (open), any authenticated user (submit), or POC / assigned supporter (link) (`case.ex`, `github_advisory_link.ex`) | A submission takes only a repository advisory and writes only its title onto the case. A role-less caller has no credential but their own token, so a submission reads only what their own GitHub login sees on a repository the App's installation reaches them on (`advisory_url.ex`). The URL is parsed into the owner, repository and GHSA id of one `api.github.com` read, path-encoded. The host is fixed. A repository advisory is read under the caller-first rule (§5). A global database entry is read with the home organization's installation token (`credentials.ex`). The answer is stored whole on the link and compared as data (`fetch.ex`, `advisories.ex`, `store_advisory.ex`). Opening a case from it writes the advisory's prose into the case markdown, which renders through the sanitizing sinks of §6a like prose imported from a CVE record. It writes the advisory's logins into credit handles, confirmed at GitHub like hand-entered ones (`import.ex`, `resolve_credited_user.ex`) |
+| `GitHubManualRequest.complete` (`/api/github/manual/:id/result`) | the posted JSON, GitHub's answer as the command relays it | data + size | Yes: whoever holds the request's one-time token (§4), on the POC's attestation that it is GitHub's answer. Nothing reads it again from GitHub | JSON only, bounded by the endpoint parser like every request body. Accepted only as an advisory whose `html_url` names the request's repository and, where the request names one, its GHSA id. Then stored whole on the case's link as the POC, as a read from GitHub is. On a pull, its fields are taken onto the case through the case's own actions. It reaches the same diff and the same sanitizing sinks of §6a as an advisory Varsel read itself (`answer_names_request.ex`, `record_answer.ex`, `store_advisory.ex`, `pull.ex`) |
+| `VersionEvent` | `commit_sha` | data | Yes: POC / assigned supporter | Regex-constrained to hex SHA before git use (`affected_package.ex`) |
 | `CveRecord.request_publish` / `update` | `cve_json` (CNA container) | data | POC only | Validated (`ValidCveRecord`, cvelint, schema) then pushed to MITRE |
-| `CveValidation.validate*` | `cve_json` | data + size | **Yes — any authenticated user** | **cvelint subprocess** (piped to stdin; argv, not shell) and **hex.pm lookups** keyed on package names taken from the JSON. The record size, the subprocess run time and the number of lookups are each capped (§8). No policy authorizer on this resource; the login gate is the control (§4) |
-| `Case.cna_override` | RFC 7396 merge patch on rendered container | data | POC / assigned supporter | Applied as last render step; can override any rendered field (`case.ex`) |
-| GitHub OAuth | `user_info` (sub, preferred_username, name, email) | data | IdP-supplied, verified by GitHub | Stored as `github_id/handle/name/email`; `handle` later in a client-side `img`/link |
-| Hex.pm OAuth | `user_info` (username as `sub`, email) | data | IdP-supplied by Hex.pm | Identity keyed on the **username**, since Hex.pm exposes no numeric id and offers no way to rename an account (§7). Email is opt-in-public there, so it is usually absent and is never used to match an account |
+| `CveValidation.validate*` | `cve_json` | data + size | Yes: any authenticated user | The cvelint subprocess (`P-NO-SHELL`), and hex.pm lookups keyed on package names taken from the JSON. The record size, the subprocess run time and the number of lookups are each capped (`P-BOUNDS`). This resource has no policy authorizer. The login gate is the control (§4) |
+| `Case.cna_override` | RFC 7396 merge patch on rendered container | data | POC / assigned supporter | Applied as the last render step. Can override any rendered field (`D-OVERRIDE`; `case.ex`) |
+| GitHub OAuth | `user_info` (sub, preferred_username, name, email) | data | IdP-supplied, verified by GitHub | Stored as `github_id/handle/name/email`. `handle` is used later in a client-side `img`/link |
+| Hex.pm OAuth | `user_info` (username as `sub`, email) | data | IdP-supplied by Hex.pm | Identity keyed on the username (§7). Email is opt-in-public there, so it is usually absent. It is never used to match an account (`P-IDENTITY`) |
 | Account linking | `:strategy` path segment; `linking_from_user_id` **from the session** | data | Any authenticated user | Names the account by id from the signed session, not from `current_user`. Linking an identity another account already owns is refused (`resolve_oauth_identity.ex`) |
-| `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | **Yes — anonymous** | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address, refuses redirects, and caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b). A row last used more than 30 days ago is expunged. A row that was never used is not (the library's `expunge_expired` action) |
-| `POST /oauth/register` (dynamic client registration) | `client_name`, `redirect_uris` | data | **Yes — anonymous** | A stored client row, length-bound and capped at 10 redirect URIs (§8). The consent screen shows the name and the redirect URI, HTML-escaped (§6a). The redirect URI receives the authorization code, so it must be `https`, or `http` on a loopback host, and an authorization request must name a registered one. A registered row does not expire (`ClientMetadata`, `oauth_client.ex`) |
-| Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | **Yes — anonymous**; anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute **path** (`P-RETURN`); a value that fails is dropped, not rewritten (`return_path.ex`) |
-| MCP/GraphQL tool args | per tool | data | audience- and scope-gated bearer (mcp/gql) + role policy | Same Ash actions as above; no separate trust level |
+| `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | Yes: anonymous | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address and refuses redirects. It caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b). A row last used more than 30 days ago is expunged. A row that was never used is not (the library's `expunge_expired` action) |
+| `POST /oauth/register` (dynamic client registration) | `client_name`, `redirect_uris` | data | Yes: anonymous | A stored client row, length-bound and capped at 10 redirect URIs (`P-BOUNDS`). The consent screen shows the name and the redirect URI, HTML-escaped (§6a). The redirect URI receives the authorization code, so it must be `https`, or `http` on a loopback host. An authorization request must name a registered one. A registered row does not expire (`ClientMetadata`, `oauth_client.ex`) |
+| Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | Yes: anonymous. Anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute path (`P-RETURN`; `return_path.ex`) |
+| MCP/GraphQL tool args | per tool | data | audience- and scope-gated bearer (mcp/gql) + role policy | Same Ash actions as above. No separate trust level |
 
 **No caller supplies executable code.** No public action takes a callback,
 template, or expression parameter, and there is no dynamic code loading (§2).
@@ -724,42 +725,38 @@ The `cna_override` merge patch is the closest thing to a caller-supplied
 program, and it is declarative data applied to a JSON document.
 
 **Persisted state as input.** Varsel reads back only its own PostgreSQL rows
-(guarded by policies) and its in-memory caches. It does **not** deserialize an
+(guarded by policies) and its in-memory caches. It does not deserialize an
 on-disk project file, session blob, or user-writable data directory on
-startup, so the "opening a file executes code" class does not apply. The one
-externally-fetched artifact re-read across runs is the CWE/CAPEC catalog and
-the OTP versions table — all from fixed MITRE/GitHub hosts (§4/§5), not
-attacker-writable.
+startup, so the "opening a file executes code" class does not apply. The only
+externally fetched artifacts that are re-read across runs are the CWE/CAPEC
+catalog and the OTP versions table. They come from fixed MITRE/GitHub hosts
+(§4, §5) and are not attacker-writable.
 
-**Size / rate.** `report_json` is free-form JSON from any authenticated user,
-capped at a configurable serialized size by the `ReportJsonSize` validation —
-a single oversized payload is rejected. Submission *rate* is bounded for the
-least trusted reporters only: a role-less user gets a daily allowance
-(`P-INTAKE`). Users holding a CNA role, and every other endpoint, remain
-unbounded in-app (§3). Git derivation fetches an entire commit
-graph (`tree:0`, no blobs) from `repo_url`. The filter is a request that a
-host can ignore, so the server's time and memory bounds are what hold. Every
-one of these bounds is
-listed with its current value in §8. (`report_json_size.ex`, `git_repo.ex`)
+**Size / rate.** `P-INTAKE` caps the size of `report_json` and the submission
+rate of a role-less reporter. Users holding a CNA role, and every other
+endpoint, are unbounded in-app (`D-VOLUME`). Git derivation fetches an entire
+commit graph (`tree:0`, no blobs) from `repo_url`. The filter is a request
+that a host can ignore, so the server's time and memory bounds are what hold.
+`P-BOUNDS` lists each bound with its current value. (`report_json_size.ex`,
+`git_repo.ex`)
 
 ### Contract dimensions
 
-One row per dimension a report might turn on, so that a finding about
-atomicity, concurrency or exhaustion routes to the claim that owns it rather
-than to `MODEL-GAP`. The dimensions that dominate C and Java models collapse
-into the first row: the runtime answers them.
+One row per dimension a report might turn on. A finding about atomicity,
+concurrency or exhaustion then routes to the claim that owns it, not to
+`MODEL-GAP`. The runtime answers the dimensions in the first row.
 
 | Dimension | Status | Boundary / conditions | Owned by |
 | --- | --- | --- | --- |
-| Memory bounds, numeric limits, reference lifecycle, cyclic topology, callback execution, untrusted deserialization | **N/A** | Memory-safe runtime; no caller-supplied code (§6); nothing deserializes an untrusted object graph. Inputs are JSON and typed action arguments. | §5, §6 |
-| Failure atomicity — database writes | **claimed** | An action commits or rolls back whole, hooks included. A write bound to a row the database has moved past is refused, not merged. | `P-EDIT-STATE` |
-| Failure atomicity — outbound effects | **disclaimed** | Nothing rolls back a publish MITRE accepted, a mail the relay took, or a fetch that already connected. Retries may repeat them. | §9 |
-| Concurrency — editorial writes | **claimed** | Concurrent edits to the three state-machine resources serialize through an optimistic lock; the loser is refused. | `P-EDIT-STATE` |
-| Concurrency — derivation | **claimed** | One GenServer per `repo_url`, so a slow or hostile repository occupies only its own process. | §5 |
-| Concurrency — credential withdrawal | **claimed** | A socket or LiveView holds the actor it resolved at connect/mount; revoking the credential closes the connection rather than letting it act on. | §4, `P-SESSIONS` |
-| Resource use — per operation | **claimed** | Each derivation, report and subprocess call carries a hard bound. | `P-BOUNDS` |
-| Resource use — aggregate volume | **out of scope** | Resisting volume-based DoS is not a goal (§3). Nothing bounds how many operations an actor starts, how many rows they create, or how much outbound traffic they drive. One exception: report submission below a CNA role. | §3, §9 |
-| Rate-limit accuracy | **disclaimed** | The one in-app limit counts in ETS replicated across the cluster over PubSub: it resets on restart, and asynchronous replication lets concurrent hits on different nodes race past the cap. An abuse mitigation, not a guarantee. | `P-INTAKE` |
+| Memory bounds, numeric limits, reference lifecycle, cyclic topology, callback execution, untrusted deserialization | N/A | Memory-safe runtime. No caller-supplied code (§6). Nothing deserializes an untrusted object graph. Inputs are JSON and typed action arguments. | §5, §6 |
+| Failure atomicity: database writes | claimed | An action commits or rolls back whole, hooks included. A write bound to a row the database has moved past is refused, not merged. | `P-EDIT-STATE` |
+| Failure atomicity: outbound effects | disclaimed | Nothing rolls back a publish MITRE accepted, a mail the relay took, or a fetch that already connected. Retries may repeat them. | `D-OUTBOUND` |
+| Concurrency: editorial writes | claimed | Concurrent edits to the three state-machine resources serialize through an optimistic lock. The loser is refused. | `P-EDIT-STATE` |
+| Concurrency: derivation | claimed | One GenServer per `repo_url`, so a slow or hostile repository occupies only its own process. | §5 |
+| Concurrency: credential withdrawal | claimed | A socket or LiveView holds the actor it resolved at connect/mount. Revoking the credential closes the connection. | §4, `P-SESSIONS` |
+| Resource use: per operation | claimed | Each derivation, report and subprocess call carries a hard bound. | `P-BOUNDS` |
+| Resource use: aggregate volume | out of scope | Resisting volume-based DoS is not a goal (§3). Nothing bounds how many operations an actor starts, how many rows they create, or how much outbound traffic they drive. One exception: report submission below a CNA role. | §3, `D-VOLUME`, `D-ROWS`, `D-TRAFFIC` |
+| Rate-limit accuracy | disclaimed | The one in-app limit is an abuse mitigation, not a guarantee. Its counter resets on restart, and concurrent hits on different nodes can race past the cap. | `P-INTAKE` |
 
 **Postconditions on failure.** A validation, policy or state-machine refusal
 leaves the row untouched, and a failure partway through a multi-step action
@@ -768,19 +765,20 @@ what already left the machine stays gone.
 
 ### 6a. Outputs and expected sinks
 
-**Taint.** Varsel is not a passthrough parser: most of what it serves is its
-own structured data, built from typed columns. Free-form prose is the
-exception, and it is exactly as trustworthy as whoever last wrote it.
+**Taint.** Most of what Varsel serves is its own structured data, built from
+typed columns. Free-form prose is the exception. It is exactly as trustworthy
+as whoever last wrote it.
 
-For a record in our own CNA container that is normally a POC or assignee. But
-**MITRE holds write access to the container too**, and the daily
-`import_from_mitre` sweep upserts published records back over ours. It rarely
-happens, and the model does not lean on that: prose read back from a published
-record — `supportingMedia` HTML especially — is treated as content we did not
-necessarily author, and sanitized on that basis (`P-RENDER`). A finding that
-imported prose rendered unsanitized is `VALID`; a finding that MITRE *could
-alter* a record is `OUT-OF-MODEL: adversary-not-in-scope` (§7), since MITRE is
-a trusted integration partner.
+For a record in our own CNA container, that writer is normally a POC or
+assignee. MITRE holds write access to the container too, and the daily
+`import_from_mitre` sweep upserts published records back over ours. That
+rarely happens, and the model does not rely on its rarity. Prose read back
+from a published record, `supportingMedia` HTML especially, is treated as
+content we did not necessarily author, and is sanitized on that basis
+(`P-RENDER`). A finding that imported prose rendered unsanitized is `VALID`.
+A finding that MITRE could alter a record is
+`OUT-OF-MODEL: adversary-not-in-scope` (§7), since MITRE is a trusted
+integration partner.
 
 The record of an **upstream CVE** also carries the container of another CNA,
 which neither Varsel nor MITRE wrote. A finding that its text renders
@@ -791,65 +789,65 @@ class: its author is whoever may comment there.
 
 | Output | Expected sink | Sink-safe? | If not, caller must |
 | --- | --- | --- | --- |
-| Case markdown → on-site HTML (`Markdown.to_display_html`, and `to_comment_html` for a comment) | Browser HTML | **Yes** — rendered `unsafe: true` then run through the `sanitize` (ammonia) allow-list, so scripts/handlers/dangerous URLs are stripped while safe author HTML survives. An author's `style` does not survive, and a `class` survives only where the app's own renderer emits it on that tag: the highlighter's classes, and the mention chip in a comment. A comment's mention chips are built, name escaped, before that pass (`markdown.ex`) | — (sanitized) |
-| Case markdown → `supportingMedia` text/html in published CVE (`Markdown.to_html`) | MITRE + downstream CVE consumers | Yes — same sanitized Comrak output | — |
-| CVE record prose → on-site HTML (`cve_view.ex` `prose/1`) | Browser HTML | **Yes** — `markdown/1` sanitizes its output; a `supportingMedia` HTML value (may be MITRE-imported) is run through `MDExNative.Ammonia.safe_html/1` before render (`cve_view.ex`) | — (sanitized) |
-| Code blocks: report payloads, proposal values and rendered CVE JSON (`code_block/1`) | Browser HTML | **Yes** — the highlighter (`lumis`) escapes its input. This output goes to `raw/1` without the ammonia pass (`core_components.ex`) | — |
-| An upstream CNA's title and summary → the CVE page (`upstream_cve_notice/1`) | Browser HTML | **Yes** — HEEx text interpolation, so markup renders inert; no `raw/1` (`cve_view.ex`) | — |
-| CVE record text, our container's and an upstream CNA's title and summary → the page's schema.org JSON-LD (`StructuredData`) | A `<script type="application/ld+json">` in the page head, read by search engines | **Yes** — JSON-encoded, then `Phoenix.HTML.json_escape/1` writes `<`, `>` and `&` as JSON escapes, so no value can end the element. The type is a data block, which browsers do not execute (`structured_data.ex`) | — |
-| CVE JSON / OSV JSON | Machine consumers, cross-origin | N/A (data) — CORP dropped deliberately for these (`public_resource.ex`) | — |
-| Atom/RSS feeds | Feed readers, cross-origin | **Yes** — built as an XML tree and encoded (`Saxy`), never concatenated, so every value is escaped as text or as an attribute by construction. Links are `~p` routes resolved against the endpoint, so they name the configured host and the request's `Host` never reaches the document (`feed_controller.ex`) | — |
-| Sitemap XML | Crawlers | **Yes** — same as the feeds: an XML tree, encoded (`Saxy`). The host is the configured `Endpoint.url()`, not the request's (`sitemap_controller.ex`) | — |
-| `avatar_url` on a user | Browser `img` | Public field, deliberately. With a linked GitHub account it is that account's picture; otherwise a Gravatar URL keyed on the MD5 of `notification_email`, which lets anyone who can read the row test a guess at that address (§9) (`user.ex`) | — |
-| Notification emails (immediate + digest) | Mail client: a text part and an HTML part | Yes — fixed headers, and **content-free**: each carries only the event kind and a link to the authenticated console, never case or report content, since email offers no encryption we can rely on end to end. The HTML part interpolates through `Phoenix.HTML.Engine`, so every value is escaped before MJML compiles it (`emails.ex`, `emails/*.mjml.eex`) | — |
-| Case invite email | Mail client of a person with no account: a text part and an HTML part | Yes — same shape and escaping: the provider handle the invite names and a sign-in link, no case content and no inviter (`emails.ex`) | — |
-| Published CNA container → MITRE API | MITRE (trusted) | JSON body; MITRE is trusted sink | — |
-| Case fields → the linked GitHub advisory (`GitHubAdvisoryLink.push`), or a new private report or draft advisory on a repository (`Case.report_to_github`) | GitHub, as the acting user or as the App | JSON body of typed fields and the advisory description rendered from the case's own sections as markdown (`export.ex`). Written under the caller-first rule (§5) (`push.ex`, `report_to_github.ex`, `credentials.ex`, `advisories.ex`) | — |
-| A case comment → the comments on the linked GitHub advisory (`Comment.post` with `cross_post`) | GitHub, as the acting user or as the App | JSON body of the comment's own markdown, which its author asked to send: the cross-post is off unless they tick it. Written under the caller-first rule (§5), and a write GitHub attributes to the App names the author in a footer. Every body carries the case's address. A refusal from GitHub refuses the whole post, so the case holds no comment the advisory does not. A mention goes out as the bold name it carries, so the copy @-mentions no one on GitHub (`cross_post_to_github.ex`, `credentials.ex`, `advisories.ex`, `mentions.ex`) | — |
-| The `gh` command of a manual GitHub request (`gh_command/3`), and its request body (`/api/github/manual/:id/request`) | A POC's shell, then GitHub as the POC's own GitHub account | **Yes** — the command interpolates only the configured endpoint URL, the request's UUID, a JWT of URL-safe Base64 segments, an API path whose owner and repository are refused unless they match GitHub's name characters and whose GHSA id is refused unless it parses as one, and, to add a collaborator, a login refused unless it matches GitHub's login characters (`build_request.ex`, `advisory_components.ex`). The body is the one the automatic push or report builds (`export.ex`, `report_to_github.ex`), or, to add a collaborator, GitHub's own collaborator list with that login added | — |
+| Case markdown → on-site HTML (`Markdown.to_display_html`, and `to_comment_html` for a comment) | Browser HTML | Yes. Rendered `unsafe: true`, then run through the `sanitize` (ammonia) allow-list (`P-RENDER`). An author's `style` does not survive. A `class` survives only where the app's own renderer emits it on that tag: the highlighter's classes, and the mention chip in a comment. A comment's mention chips are built, name escaped, before that pass (`markdown.ex`) | n/a (sanitized) |
+| Case markdown → `supportingMedia` text/html in published CVE (`Markdown.to_html`) | MITRE + downstream CVE consumers | Yes. Same sanitized Comrak output | n/a |
+| CVE record prose → on-site HTML (`cve_view.ex` `prose/1`) | Browser HTML | Yes. `markdown/1` sanitizes its output. A `supportingMedia` HTML value, which may be MITRE-imported, is run through `MDExNative.Ammonia.safe_html/1` before render (`cve_view.ex`) | n/a (sanitized) |
+| Code blocks: report payloads, proposal values and rendered CVE JSON (`code_block/1`) | Browser HTML | Yes. The highlighter (`lumis`) escapes its input. This output goes to `raw/1` without the ammonia pass (`core_components.ex`) | n/a |
+| An upstream CNA's title and summary → the CVE page (`upstream_cve_notice/1`) | Browser HTML | Yes. HEEx text interpolation, so markup renders inert. No `raw/1` (`cve_view.ex`) | n/a |
+| CVE record text, our container's and an upstream CNA's title and summary → the page's schema.org JSON-LD (`StructuredData`) | A `<script type="application/ld+json">` in the page head, read by search engines | Yes. JSON-encoded, then `Phoenix.HTML.json_escape/1` writes `<`, `>` and `&` as JSON escapes, so no value can end the element. The type is a data block, which browsers do not execute (`structured_data.ex`) | n/a |
+| CVE JSON / OSV JSON | Machine consumers, cross-origin | N/A (data). CORP is dropped for these (`D-CORP`; `public_resource.ex`) | n/a |
+| Atom/RSS feeds | Feed readers, cross-origin | Yes. Built as an XML tree and encoded (`Saxy`), so every value is escaped (`P-XML`). Links are `~p` routes resolved against the endpoint, so they name the configured host, and the request's `Host` never reaches the document (`feed_controller.ex`) | n/a |
+| Sitemap XML | Crawlers | Yes. Same as the feeds (`P-XML`). The host is the configured `Endpoint.url()`, not the request's (`sitemap_controller.ex`) | n/a |
+| `avatar_url` on a user | Browser `img` | Public field. With a linked GitHub account it is that account's picture. Otherwise it is a Gravatar URL keyed on the MD5 of `notification_email` (`D-AVATAR`; `user.ex`) | n/a |
+| Notification emails (immediate + digest) | Mail client: a text part and an HTML part | Yes. Fixed headers, and no case or report content (`P-MAIL`). The HTML part interpolates through `Phoenix.HTML.Engine`, so every value is escaped before MJML compiles it (`emails.ex`, `emails/*.mjml.eex`) | n/a |
+| Case invite email | Mail client of a person with no account: a text part and an HTML part | Yes. Same shape and escaping. It carries the provider handle the invite names and a sign-in link, no case content and no inviter (`emails.ex`) | n/a |
+| Published CNA container → MITRE API | MITRE (trusted) | JSON body. MITRE is a trusted sink | n/a |
+| Case fields → the linked GitHub advisory (`GitHubAdvisoryLink.push`), or a new private report or draft advisory on a repository (`Case.report_to_github`) | GitHub, as the acting user or as the App | JSON body of typed fields and the advisory description rendered from the case's own sections as markdown (`export.ex`). Written under the caller-first rule (§5) (`push.ex`, `report_to_github.ex`, `credentials.ex`, `advisories.ex`) | n/a |
+| A case comment → the comments on the linked GitHub advisory (`Comment.post` with `cross_post`) | GitHub, as the acting user or as the App | JSON body of the comment's own markdown, which its author asked to send: the cross-post is off unless they tick it. Written under the caller-first rule (§5). A write that GitHub attributes to the App names the author in a footer. Every body carries the case's address. A refusal from GitHub refuses the whole post, so the case holds no comment the advisory does not. A mention goes out as the bold name it carries, so the copy @-mentions no one on GitHub (`cross_post_to_github.ex`, `credentials.ex`, `advisories.ex`, `mentions.ex`) | n/a |
+| The `gh` command of a manual GitHub request (`gh_command/3`), and its request body (`/api/github/manual/:id/request`) | A POC's shell, then GitHub as the POC's own GitHub account | Yes. The command interpolates only these values: the configured endpoint URL, the request's UUID, a JWT of URL-safe Base64 segments, an API path and, to add a collaborator, a login. The path's owner and repository are refused unless they match GitHub's name characters. Its GHSA id is refused unless it parses as one. The login is refused unless it matches GitHub's login characters (`build_request.ex`, `advisory_components.ex`). The body is the one the automatic push or report builds (`export.ex`, `report_to_github.ex`), or, to add a collaborator, GitHub's own collaborator list with that login added | n/a |
 
-Every markdown/HTML render sink sanitizes (ammonia allow-list) before `raw/1`,
-so injected script/handlers are stripped at the source. `code_block/1` is the
-one `raw/1` sink outside that pass, and it rests on the highlighter's
-escaping. The app-wide
-**strict CSP** (`default-src 'none'`, `script-src 'self'` with per-request
-nonce, **no `unsafe-inline`/`unsafe-eval`**) is a second, independent layer:
-even a sanitizer bypass would need an inline `<script>`/event handler the
-browser refuses. (`config.exs`) A prod build carries the strict policy on
-every route but one. The OAuth consent screen is rendered by the library,
-which replaces the header with `frame-ancestors 'none'` and HTML-escapes each
-value it shows (`ConsentRouter`, `ConsentView`). The relaxation for the
-`/dev/*` dashboards lives in `VarselWeb.DevRouter`, which is not compiled
-(§5a).
+`P-RENDER` states the sanitizing rule for the render sinks and its one
+exception, `code_block/1`. The app-wide strict CSP is a second, independent
+layer: `default-src 'none'`, `script-src 'self'` with a per-request nonce,
+and no `unsafe-inline` or `unsafe-eval`. A sanitizer bypass would still need
+an inline `<script>` or event handler, which the browser refuses.
+(`config.exs`) A prod build carries the strict policy on every route but one.
+The library renders the OAuth consent screen. It replaces the header with
+`frame-ancestors 'none'` and HTML-escapes each value it shows
+(`ConsentRouter`, `ConsentView`). The relaxation for the `/dev/*` dashboards
+lives in `VarselWeb.DevRouter`, which is not compiled (§5a).
 
 ### 6b. Delegated and inherited surface
 
 **Policy: a vulnerability in a dependency is the dependency's vulnerability.**
-Varsel does not re-export any dependency's API as its own security surface, so
-a bug inside a linked, vendored, or shelled-out-to dependency is reported
-upstream and fixed here by **updating the dependency once a fix is
-released** — nothing more. There is no per-dependency ownership adjudication
-to make. Patch status, pinning, and provenance are **build hygiene, out of
-scope**.
+Varsel does not re-export any dependency's API as its own security surface. A
+bug inside a linked, vendored, or shelled-out-to dependency is reported
+upstream. The only fix here is to update the dependency once a fix is
+released. There is no per-dependency ownership adjudication to make. Patch
+status, pinning, and provenance are build hygiene, out of scope.
 
 **Using one wrongly is still ours.** The rule above covers a dependency
-failing *its own* contract while Varsel used it as documented. A finding that
-Varsel feeds a dependency something its documentation says not to — or skips a
-check that documentation requires — is **in model**, and the fix is here
-rather than upstream.
+failing its own contract while Varsel used it as documented. A finding that
+Varsel feeds a dependency something its documentation says not to, or skips a
+check that documentation requires, is in model, and the fix is here.
 
-For orientation only, the dependencies that receive attacker-influenced input
-(so an upstream bug is actually *reachable* through Varsel, rather than dead
-code) are `exgit` (git data from a case's `repo_url`), `mdex` (author markdown
-/ CVE prose), `lumis` (the text of a fenced code block, parsed by the
-tree-sitter WASM grammar the fence's language names, among the configured
-few), and `cvelint` together with `exile`, which carries the record to it:
-any authenticated caller can hand `validate_cve_record*` an arbitrary
-`cve_json` (§4), and `ash_authentication_oauth2_server` together with `req`,
-which fetch the metadata document at whatever URL an anonymous caller
-presents as a CIMD `client_id` (§6). `saxy` is fed only trusted or fixed-host
-data, so its surface is not attacker-reachable. This list informs
-prioritization of a dependency bump; it does not change the disposition.
+For orientation only, these dependencies receive attacker-influenced input,
+so an upstream bug in them is reachable through Varsel:
+
+- `exgit`: git data from a case's `repo_url`.
+- `mdex`: author markdown and CVE prose.
+- `lumis`: the text of a fenced code block, parsed by the tree-sitter WASM
+  grammar the fence's language names, among the configured few.
+- `cvelint`, together with `exile`, which carries the record to it: any
+  authenticated caller can hand `validate_cve_record*` an arbitrary
+  `cve_json` (§4).
+- `ash_authentication_oauth2_server`, together with `req`: they fetch the
+  metadata document at whatever URL an anonymous caller presents as a CIMD
+  `client_id` (§6).
+
+`saxy` is fed only trusted or fixed-host data, so its surface is not
+attacker-reachable. This list informs the priority of a dependency bump. It
+does not change the disposition.
 
 ---
 
