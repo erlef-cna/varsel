@@ -152,8 +152,19 @@ defmodule Varsel.HexPm do
     )
   end
 
+  # httpc waits without limit unless it is told a timeout.
+  @http_adapter {:hex_http_httpc,
+                 %{
+                   profile: :default,
+                   http_options: [
+                     timeout: to_timeout(second: 5),
+                     connect_timeout: to_timeout(second: 5)
+                   ]
+                 }}
+
   defp config do
     :hex_core.default_config()
+    |> Map.put(:http_adapter, @http_adapter)
     |> Map.merge(instance_config())
     |> Map.merge(Application.get_env(:varsel, :hex_core, %{}))
   end
