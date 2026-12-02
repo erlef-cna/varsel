@@ -51,6 +51,29 @@ defmodule Varsel.Accounts.OauthClient do
       change atomic_update(:last_used_at, expr(now()))
     end
 
+    read :authorized do
+      description """
+      The clients that hold access for the acting user: a consent the user
+      gave, or a refresh token that still works.
+      """
+
+      prepare build(sort: [client_name: :asc], load: [:consents, :live_refresh_tokens])
+    end
+
+    update :revoke_access do
+      description """
+      Withdraws everything the client holds for the acting user: revokes the
+      refresh tokens, deletes the consent, and deletes the authorization
+      codes not yet exchanged. An access token already issued works until it
+      expires.
+      """
+
+      accept []
+      require_atomic? false
+
+      change Varsel.Accounts.OauthClient.Changes.RevokeAccess
+    end
+
     create :register_cimd do
       description "Register a new OAuth client via CIMD."
 
@@ -72,6 +95,21 @@ defmodule Varsel.Accounts.OauthClient do
   policies do
     bypass AshAuthentication.Checks.AshAuthenticationInteraction do
       authorize_if always()
+    end
+
+    # A user sees and withdraws what a client holds for them, and nobody
+    # else's. The consent and token rows answer for themselves: their read
+    # policies show a user only their own.
+    policy action([:authorized, :revoke_access]) do
+      access_type :strict
+      authorize_if actor_present()
+    end
+
+    policy action([:authorized, :revoke_access]) do
+      authorize_if expr(
+                     exists(consents, user_id == ^actor(:id)) or
+                       exists(live_refresh_tokens, user_id == ^actor(:id))
+                   )
     end
   end
 
@@ -120,6 +158,19 @@ defmodule Varsel.Accounts.OauthClient do
     end
 
     timestamps()
+  end
+
+  relationships do
+    has_many :consents, Varsel.Accounts.OauthConsent do
+      description "The consents users gave this client."
+      destination_attribute :client_id
+    end
+
+    has_many :live_refresh_tokens, Varsel.Accounts.OauthRefreshToken do
+      description "The refresh tokens of this client that still work."
+      destination_attribute :client_id
+      filter expr(is_nil(rotated_at) and is_nil(revoked_at) and expires_at > now())
+    end
   end
 
   identities do

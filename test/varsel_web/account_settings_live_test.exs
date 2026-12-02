@@ -14,6 +14,7 @@ defmodule VarselWeb.AccountSettingsLiveTest do
   alias Varsel.Accounts.User
   alias Varsel.GitHub
   alias Varsel.Test.GitHubApp
+  alias Varsel.Test.OauthFlow
 
   defp log_in(conn, user) do
     conn
@@ -304,6 +305,55 @@ defmodule VarselWeb.AccountSettingsLiveTest do
       {:ok, _lv, html} = conn |> log_in(user) |> live(~p"/settings/account")
 
       refute html =~ theirs
+    end
+  end
+
+  describe "connected applications" do
+    test "says so when no application has access", %{conn: conn} do
+      user = register_user("account_oauth_none")
+
+      {:ok, lv, _html} = conn |> log_in(user) |> live(~p"/settings/account")
+
+      assert has_element?(lv, "#oauth-clients-empty")
+    end
+
+    test "lists an application the user allowed, with where it comes from", %{conn: conn} do
+      user = register_user("account_oauth_user")
+      client = OauthFlow.register_client("Agent", "https://agent.example/callback")
+      OauthFlow.authorize(user, client, :mcp)
+
+      {:ok, lv, _html} = conn |> log_in(user) |> live(~p"/settings/account")
+
+      row = "#oauth-client-#{client.id}"
+      assert lv |> element(row) |> render() =~ "agent.example"
+      assert has_element?(lv, "#{row} .badge", "mcp")
+      assert has_element?(lv, "#revoke-oauth-client-#{client.id}")
+      refute has_element?(lv, "#oauth-clients-empty")
+    end
+
+    test "does not list an application somebody else allowed", %{conn: conn} do
+      user = register_user("account_oauth_user")
+      stranger = register_user("account_oauth_stranger")
+      client = OauthFlow.register_client("Agent", "https://agent.example/callback")
+      OauthFlow.authorize(stranger, client, :mcp)
+
+      {:ok, lv, _html} = conn |> log_in(user) |> live(~p"/settings/account")
+
+      refute has_element?(lv, "#oauth-client-#{client.id}")
+    end
+
+    test "revoking ends the application's access and removes it from the list", %{conn: conn} do
+      user = register_user("account_oauth_user")
+      client = OauthFlow.register_client("Agent", "https://agent.example/callback")
+      %{refresh_token: refresh_token} = OauthFlow.authorize(user, client, :mcp)
+
+      {:ok, lv, _html} = conn |> log_in(user) |> live(~p"/settings/account")
+
+      lv |> element("#revoke-oauth-client-#{client.id}") |> render_click()
+
+      assert {:error, _refused} = OauthFlow.refresh(client, refresh_token)
+      refute has_element?(lv, "#oauth-client-#{client.id}")
+      assert has_element?(lv, "#oauth-clients-empty")
     end
   end
 

@@ -87,9 +87,21 @@ defmodule Varsel.Accounts do
         not_found_error?: false
     end
 
-    resource Varsel.Accounts.OauthClient
-    resource Varsel.Accounts.OauthAuthorizationCode
-    resource Varsel.Accounts.OauthRefreshToken
-    resource Varsel.Accounts.OauthConsent
+    resource Varsel.Accounts.OauthClient do
+      define :list_authorized_oauth_clients, action: :authorized
+      define :revoke_oauth_client_access, action: :revoke_access
+    end
+
+    resource Varsel.Accounts.OauthAuthorizationCode do
+      define :delete_oauth_authorization_code, action: :destroy
+    end
+
+    resource Varsel.Accounts.OauthRefreshToken do
+      define :revoke_oauth_refresh_token, action: :revoke
+    end
+
+    resource Varsel.Accounts.OauthConsent do
+      define :withdraw_oauth_consent, action: :destroy
+    end
   end
 end

@@ -52,6 +52,17 @@ defmodule Varsel.Accounts.OauthAuthorizationCode do
     bypass AshAuthentication.Checks.AshAuthenticationInteraction do
       authorize_if always()
     end
+
+    # A user sees and deletes their own authorization codes, and nobody
+    # else's.
+    policy action([:read, :destroy]) do
+      access_type :strict
+      authorize_if actor_present()
+    end
+
+    policy action([:read, :destroy]) do
+      authorize_if expr(user_id == ^actor(:id))
+    end
   end
 
   # Short-lived OAuth grant carrying its own expires_at/inserted_at semantics;
