@@ -8,61 +8,60 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 1. Header
 
-- **Project:** Varsel — the CVE case-management service behind the Erlang
+- **Project:** Varsel, the CVE case-management service behind the Erlang
   Ecosystem Foundation's CNA (CVE Numbering Authority).
-- **Versioning:** the model is versioned with the project (it lives in the
-  repo and moves with `main`): a report against a given version is triaged
-  against the model as it stood at that version.
-- **Status:** accepted. Every claim here is either verifiable in the code it
-  cites or ratified by the maintainer committing it.
-- **Triage policy:** `strict`. Every disposition in §13 closes on the
-  document's own authority, with one exception called out in that section: a
-  claim that rests on a login provider's behaviour is escalated, not closed.
+- **Versioning:** the model lives in the repository and moves with `main`. A
+  report against a given version is triaged against the model as it stood at
+  that version.
+- **Status:** accepted. Each claim is verifiable in the code it cites, or the
+  maintainer ratified it with the commit that added it.
+- **Triage policy:** `strict`. Each disposition in §13 closes on this
+  document's authority. §13 names one exception: a claim that rests on a
+  login provider's behaviour is escalated, not closed.
 - **Tiers:** a §8 property is `security-critical` or `correctness-only`. A
   violation of a `security-critical` property is handled as a vulnerability,
   and its severity is scored per report.
 - **Relationship to `SECURITY.md`:** this document accompanies `SECURITY.md`
-  (it does not replace it). `SECURITY.md` holds the disclosure policy and a
-  short Scope section that links here; this document is the detailed model.
-- **Reporting:** §8 (properties provided) violations go to the disclosure
-  channel in `SECURITY.md`. §3 (out of scope) and §9 (disclaimed) findings
-  are closed citing this document, quoting the section.
+  and does not replace it. `SECURITY.md` holds the disclosure policy and a
+  short Scope section that links here. This document is the detailed model.
+- **Reporting:** a violation of a §8 property goes to the disclosure channel
+  in `SECURITY.md`. A finding that §3 puts out of scope or that §9 disclaims
+  is closed with a citation of this document and the section.
 
-Parenthetical file references (e.g. `(router.ex)`) point at the code a claim
+A file name in parentheses, such as (`router.ex`), points at the code a claim
 rests on. Each §8 property (`P-…`), §9 disclaimer (`D-…`) and §11a known
-non-finding (`KNF-…`) has a stable ID. Cite the ID, since numbers and order
+non-finding (`KNF-…`) has a stable ID. Cite the ID, because numbers and order
 can change.
 
-**What Varsel is.** Varsel is a Phoenix/LiveView application (Elixir, on the
-Ash framework, PostgreSQL, Oban) that manages the full lifecycle of CVE
-records for the BEAM ecosystem — from inbound vulnerability reports through
-reservation, drafting and publication — and serves the resulting public
-CVE, OSV, CWE and CAPEC data over HTML, JSON, GraphQL and MCP. It is the
-authoritative CNA workbench: authenticated points-of-contact drive CVE IDs
-through a state machine and, on publish, push CNA containers to MITRE's CVE
-Services API. Everyone else consumes the published data read-only.
+**What Varsel is.** Varsel is a Phoenix/LiveView application in Elixir, on
+the Ash framework, PostgreSQL and Oban. It manages the full lifecycle of CVE
+records for the BEAM ecosystem: inbound vulnerability reports, reservation,
+drafting and publication. It serves the resulting public CVE, OSV, CWE and
+CAPEC data over HTML, JSON, GraphQL and MCP. It is the authoritative CNA
+workbench. Authenticated points of contact move CVE IDs through a state
+machine and, on publish, push CNA containers to MITRE's CVE Services API.
+Everyone else reads the published data.
 
 ### Triager quick-start
 
-> Given an inbound finding:
+> For an inbound finding:
 >
 > 1. **Find the privilege it needs.** Check it against the reachability
 >    preconditions in §4. A finding that assumes a lower privilege than the
->    action actually requires is out of model.
-> 2. **Find the input.** Look up the sink in the §6 trust table. Note the
->    control kind — controlling a payload's bytes is not the same finding as
->    controlling only its size.
+>    action requires is out of model.
+> 2. **Find the input.** Look up the sink in the §6 trust table and note the
+>    control kind. Control of a payload's bytes is a different finding from
+>    control of its size alone.
 > 3. **Find the contract dimension.** For atomicity, concurrency or resource
 >    exhaustion, follow the §6 matrix row to the claim that owns it.
-> 4. **Check the component.** If it lands in dev tooling or the mock login,
->    §3 applies. If it needs a non-`prod` build, §5a applies.
+> 4. **Check the component.** If the finding lands in dev tooling or the mock
+>    login, §3 applies. If it needs a non-`prod` build, §5a applies.
 > 5. **Check the adversary.** §7 says who is in scope. POC privilege, host or
->    database access, and a TLS break are all out.
+>    database access, and a TLS break are out.
 > 6. **If the root cause is in a dependency,** apply §6b.
-> 7. **Assign exactly one §13 disposition,** following that section's
->    precedence order and citing the section that licenses it. If none fits,
->    it is a `MODEL-GAP` — revise the model per §12 rather than making an
->    ad-hoc call.
+> 7. **Assign exactly one §13 disposition.** Follow that section's precedence
+>    order and cite the section that licenses it. If none fits, the finding
+>    is a `MODEL-GAP`. Revise the model per §12.
 
 ---
 
