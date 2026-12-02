@@ -37,9 +37,19 @@ defmodule Varsel.Accounts.OauthClient.Changes.RevokeAccess do
 
     # The library reads a chain as revoked only when every row of it is, the
     # rotated ones included.
+    # Bulk actions notify only when asked, and the notification needs the
+    # rows: without both, the open sockets of the chains are never told to
+    # disconnect.
     OauthRefreshToken
     |> Ash.Query.filter(client_id == ^client.id and user_id == ^user_id and is_nil(revoked_at))
-    |> Accounts.revoke_oauth_refresh_token!(%{}, opts)
+    |> Accounts.revoke_oauth_refresh_token!(
+      %{},
+      Keyword.update!(
+        opts,
+        :bulk_options,
+        &Keyword.merge(&1, notify?: true, return_records?: true)
+      )
+    )
 
     OauthConsent
     |> Ash.Query.filter(client_id == ^client.id and user_id == ^user_id)

@@ -11,7 +11,8 @@ defmodule Varsel.Accounts.OauthRefreshToken do
     domain: Varsel.Accounts,
     data_layer: AshPostgres.DataLayer,
     extensions: [AshAuthentication.Oauth2Server.RefreshTokenResource],
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Varsel.Accounts.Notifiers.DisconnectSockets]
 
   postgres do
     table "oauth_refresh_tokens"
@@ -20,6 +21,16 @@ defmodule Varsel.Accounts.OauthRefreshToken do
 
   actions do
     defaults [:read, :destroy]
+
+    read :live_chain do
+      description """
+      The unrevoked refresh tokens of a chain. An access token names its chain
+      in the `chain_id` claim, and a chain without such a row is revoked.
+      """
+
+      argument :chain_id, :uuid_v7, allow_nil?: false
+      filter expr(chain_id == ^arg(:chain_id) and is_nil(revoked_at))
+    end
 
     create :issue do
       primary? true
@@ -60,12 +71,12 @@ defmodule Varsel.Accounts.OauthRefreshToken do
     end
 
     # A user sees and revokes their own refresh tokens, and nobody else's.
-    policy action([:read, :revoke]) do
+    policy action([:read, :live_chain, :revoke]) do
       access_type :strict
       authorize_if actor_present()
     end
 
-    policy action([:read, :revoke]) do
+    policy action([:read, :live_chain, :revoke]) do
       authorize_if expr(user_id == ^actor(:id))
     end
   end

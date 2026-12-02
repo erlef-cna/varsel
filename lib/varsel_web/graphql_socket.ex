@@ -17,7 +17,7 @@ defmodule VarselWeb.GraphqlSocket do
   cannot set headers on a websocket handshake.
 
   A socket resolves its actor once and keeps it, so it closes when that
-  authority is withdrawn — the credential deleted, the role changed, the
+  authority is withdrawn — the credential deleted or revoked, the role changed, the
   account deleted — or when the credential expires
   (`VarselWeb.SocketDisconnect`).
   """
@@ -33,6 +33,7 @@ defmodule VarselWeb.GraphqlSocket do
   alias AshAuthentication.Strategy
   alias Varsel.Accounts
   alias Varsel.Accounts.User
+  alias VarselWeb.Plugs.OauthBearerAuth
   alias VarselWeb.SocketDisconnect
 
   @api_key_prefix "eefcna_"
@@ -65,9 +66,7 @@ defmodule VarselWeb.GraphqlSocket do
   # is the struct a revocation broadcast delivers, which is what the transport
   # stops on.
   defp schedule_expiry({_type, _id, nil}), do: :ok
-  defp schedule_expiry({:oauth, nil}), do: :ok
-  defp schedule_expiry({:api_key, _id, expires_at}), do: send_disconnect_at(expires_at)
-  defp schedule_expiry({:oauth, expires_at}), do: send_disconnect_at(expires_at)
+  defp schedule_expiry({_type, _id, expires_at}), do: send_disconnect_at(expires_at)
 
   defp send_disconnect_at(expires_at) do
     remaining = DateTime.diff(expires_at, DateTime.utc_now(), :millisecond)
@@ -81,13 +80,16 @@ defmodule VarselWeb.GraphqlSocket do
     :ok
   end
 
-  # Names the revocable credential that opened the socket, so deleting it
-  # closes the socket. An OAuth token is revoked by expiring, which
-  # `schedule_expiry/1` handles.
+  # Names the revocable credential that opened the socket, so revoking it
+  # closes the socket. An OAuth token without a chain is revoked only by
+  # expiring, which `schedule_expiry/1` handles.
   @impl Phoenix.Socket
   def id(%{assigns: %{credential: {:api_key, api_key_id, _expires_at}}}), do: SocketDisconnect.api_key_topic(api_key_id)
 
-  def id(_oauth_socket), do: nil
+  def id(%{assigns: %{credential: {:oauth, chain_id, _expires_at}}}) when is_binary(chain_id),
+    do: SocketDisconnect.oauth_chain_topic(chain_id)
+
+  def id(_oauth_socket_without_chain), do: nil
 
   # The two credentials `/gql` accepts, tried in the order the pipeline runs
   # them: API key, then OAuth token.
@@ -119,8 +121,9 @@ defmodule VarselWeb.GraphqlSocket do
     with {:ok, claims} <- Oauth2Jwt.verify(Varsel.Oauth2Server, token, resource: :gql),
          true <- @scope in scopes(claims),
          %{"sub" => subject} when is_binary(subject) <- claims,
-         {:ok, user} <- user_by_id(subject) do
-      {:ok, user, {:oauth, expires_at(claims)}}
+         {:ok, user} <- user_by_id(subject),
+         true <- OauthBearerAuth.chain_live?(claims, user) do
+      {:ok, user, {:oauth, claims["chain_id"], expires_at(claims)}}
     else
       _invalid -> :error
     end

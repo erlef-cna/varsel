@@ -572,8 +572,7 @@ defmodule VarselWeb.AccountSettingsLive do
           <:title>Connected applications</:title>
           <p class="text-sm text-base-content/60 mb-3">
             Applications you allowed to use the API or the MCP server as you. Revoking
-            one ends its access and makes it ask you again. A token it already holds
-            can keep working for up to an hour.
+            one ends its access with its next request and makes it ask you again.
           </p>
 
           <p :if={@oauth_clients == []} id="oauth-clients-empty" class="text-sm text-base-content/60">
