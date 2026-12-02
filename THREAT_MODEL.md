@@ -713,7 +713,7 @@ alone.
 | `Case.cna_override` | RFC 7396 merge patch on rendered container | data | POC / assigned supporter | Applied as the last render step. Can override any rendered field (`D-OVERRIDE`; `case.ex`) |
 | GitHub OAuth | `user_info` (sub, preferred_username, name, email) | data | IdP-supplied, verified by GitHub | Stored as `github_id/handle/name/email`. `handle` is used later in a client-side `img`/link |
 | Hex.pm OAuth | `user_info` (username as `sub`, email) | data | IdP-supplied by Hex.pm | Identity keyed on the username (§7). Email is opt-in-public there, so it is usually absent. It is never used to match an account (`P-IDENTITY`) |
-| Account linking | `:strategy` path segment; `linking_from_user_id` **from the session** | data | Any authenticated user | Names the account by id from the signed session, not from `current_user`. Linking an identity another account already owns is refused (`resolve_oauth_identity.ex`) |
+| Account linking | `:strategy` path segment, and `linking_from_user_id` from the session | data | Any authenticated user | Names the account by id from the signed session, not from `current_user`. Linking an identity another account already owns is refused (`resolve_oauth_identity.ex`) |
 | `/oauth/authorize` | URL-shaped `client_id` (Client ID Metadata Document) | resource name | Yes: anonymous | One outbound https GET per authorization request, then an upserted client row keyed on the URL. The fetcher rejects any host that resolves to a non-public address, pins the connection to the checked address and refuses redirects. It caps the body at 5 KiB and each phase at 5 s (`AshAuthentication.Oauth2Server.CIMD.ReqFetcher`, §6b). A row last used more than 30 days ago is expunged. A row that was never used is not (the library's `expunge_expired` action) |
 | `POST /oauth/register` (dynamic client registration) | `client_name`, `redirect_uris` | data | Yes: anonymous | A stored client row, length-bound and capped at 10 redirect URIs (`P-BOUNDS`). The consent screen shows the name and the redirect URI, HTML-escaped (§6a). The redirect URI receives the authorization code, so it must be `https`, or `http` on a loopback host. An authorization request must name a registered one. A registered row does not expire (`ClientMetadata`, `oauth_client.ex`) |
 | Sign-in pages (`/sign-in`, `/register`, `/reset`, `/auth/*`) | `return_to` query param | resource name | Yes: anonymous. Anyone can hand a victim a crafted sign-in link | Parked in the session, spent as a `redirect` target after sign-in. Constrained to a same-site absolute path (`P-RETURN`; `return_path.ex`) |
@@ -1521,184 +1521,185 @@ not on its exact number.
 ## 10. Downstream responsibilities
 
 Varsel is a deployed service, so there is no library integrator. "Downstream"
-means the **CNA operator/deployer**, and — for the last item only — anyone
-**consuming the JSON API**.
+means the CNA operator or deployer. For the last item only, it means anyone
+who consumes the JSON API.
 
-1. **Set `TEST_DEPLOYMENT=false`** on the real production instance (defaults
-   to `true`, which noindexes the site). (see §5a)
-2. **Always build releases with `MIX_ENV=prod`** — it is the single control
-   keeping the `/dev/*` tooling and the mock login out of the build (§5a).
-   Any other env ships a full authentication bypass that lets an anonymous
-   caller become a POC, plus the dashboards' relaxed CSP. Do not add the
-   `dev/` directory to `elixirc_paths/1` for other environments, do not move
-   those routes into `VarselWeb.Router`, and do not widen the `Mix.env/0`
-   condition guarding the `mock` strategy on `Varsel.Accounts.User`. Verify on
-   the built release: it must expose no `/dev/*` route and no
-   `/auth/user/mock/*`.
-3. **Terminate TLS at the edge and forward the scheme** — the app forces
-   HTTPS + HSTS itself (`force_ssl`), but relies on the proxy setting a
-   truthful `x-forwarded-proto`; a proxy that lets a client spoof it to
-   `https` would defeat the redirect. `x-forwarded-for` is read on the same
+1. **Set `TEST_DEPLOYMENT=false`** on the real production instance. The
+   default is `true`, which noindexes the site (§5a).
+2. **Always build releases with `MIX_ENV=prod`.** It is the single control
+   that keeps the `/dev/*` tooling and the mock login out of the build. Any
+   other env ships an unauthenticated POC sign-in and the dashboards' relaxed
+   CSP (§5a, §6a). Do not add the `dev/` directory to `elixirc_paths/1` for
+   other environments. Do not move those routes into `VarselWeb.Router`. Do
+   not widen the `Mix.env/0` condition that guards the `mock` strategy on
+   `Varsel.Accounts.User`. Verify that the built release exposes no `/dev/*`
+   route and no `/auth/user/mock/*`.
+3. **Terminate TLS at the edge and forward the scheme.** The app forces HTTPS
+   and HSTS itself (`force_ssl`), and relies on the proxy to set a truthful
+   `x-forwarded-proto` (§5). A proxy that lets a client spoof it to `https`
+   would defeat the redirect. `x-forwarded-for` is read on the same
    assumption, but only from a peer in the private ranges
-   (`VarselWeb.Plugs.ClientIp`) — a deployment fronted from a public address
-   must name it in that plug's `:proxies`, or every request will be recorded
-   as coming from the proxy.
+   (`VarselWeb.Plugs.ClientIp`). A deployment fronted from a public address
+   must name that address in the plug's `:proxies`, or every request is
+   recorded as coming from the proxy.
 4. **Set `PHX_HOST` to the public host name.** Sockets, OAuth tokens and
    the hex.pm intake audience are checked against it (§5a).
 5. **Run the machines as one cluster.** Set `DNS_CLUSTER_QUERY` and one
    `RELEASE_COOKIE` for all of them. Revocation disconnects, the report rate
    limit and the hex.pm replay check reach only the nodes in the cluster
    (§5).
-6. **Keep every secret out of source and rotate on schedule**: the MITRE,
-   GitHub, Hex.pm and SMTP credentials, `SECRET_KEY_BASE`,
+6. **Keep every secret out of source and rotate on schedule.** The secrets
+   are the MITRE, GitHub, Hex.pm and SMTP credentials, `SECRET_KEY_BASE`,
    `TOKEN_SIGNING_SECRET`, `OAUTH2_SIGNING_SECRET` and `RELEASE_COOKIE`. All
    are environment secrets. `CLOAK_KEY` is one too, and it does not rotate
-   without loss: the vault has one key and no retired key, so a new key makes
+   without loss. The vault has one key and no retired key, so a new key makes
    the stored provider and installation tokens unreadable.
 7. **Grant the POC role deliberately.** POC is full publish authority. The
-   first one is granted from a shell on the release
-   (`bin/promote-to-poc <user-id>`), so whoever holds that access decides who
-   starts with it; every later role is granted by a POC in the app.
-   (`release.ex`, `user.ex`)
-8. **Treat `repo_url` on cases as a trusted-egress control:** only assign
-   supporters to cases you trust to set outbound clone targets. The app keeps
-   that egress on public addresses and pins each clone to the address it
-   checked (`P-EGRESS`), but any *public* host is allowed by design — so
-   restrict which ones at the network layer if that matters (§9).
-9. **Do not publish from a non-production instance** expecting a sandbox —
-   the test MITRE endpoint is real staging (§9).
+   first one is granted from a shell on the release (§2), so whoever holds
+   that access decides who starts with it. A POC grants every later role in
+   the app. (`release.ex`, `user.ex`)
+8. **Treat `repo_url` on cases as a trusted-egress control.** Assign a
+   supporter to a case only if you trust them to set outbound clone targets.
+   The app keeps that egress on public addresses (`P-EGRESS`) and allows any
+   public host (`D-PUBLIC-HOST`). Restrict the hosts at the network layer if
+   that matters.
+9. **Do not publish from a non-production instance** and expect a sandbox.
+   The test MITRE endpoint is real staging (`D-STAGING`).
 10. **Pin `HEX_INTAKE_JWKS` to hex.pm's public keys, and nothing else.** The
-   key set is the only thing separating a real submission from a forged one,
-   and it is trusted absolutely: any key in it can create reports naming
-   arbitrary people, and clear the contact details of anyone hex.pm named. Unset means the endpoint accepts nothing, which is the
-   safe failure. Rotation is manual on both sides: hex.pm publishes no
-   key-discovery endpoint today, so a key change there is a coordinated
-   config change here. hex.pm must also be pointed at the same URL this
-   deployment serves, since the token's audience is checked against it.
+    key set is the only thing that separates a real submission from a forged
+    one, and it is trusted absolutely. Any key in it can create reports that
+    name arbitrary people, and can clear the contact details of anyone hex.pm
+    named. Unset, the endpoint accepts nothing, which is the safe failure.
+    Rotation is manual on both sides: hex.pm publishes no key-discovery
+    endpoint today, so a key change there is a coordinated config change
+    here. hex.pm must also be pointed at the same URL that this deployment
+    serves, since the token's audience is checked against it (§4).
 11. **Keep `HEX_SIGNING_KEY` to this deployment, and pin only its public
-   half at hex.pm.** hex.pm answers any request signed with that key with
-   the primary email address of the named account, hidden or not, so whoever
-   holds the key can ask for any hex.pm user's address. Unset means the
-   lookup fails closed. Rotation is manual on both sides, as for item 10:
-   `mix generate_hex_service_key` makes a pair, and the public half goes
-   into hex.pm's pinned set under a new `kid` before the old one leaves it.
+    half at hex.pm.** hex.pm answers any request signed with that key with
+    the primary email address of the named account, hidden or not. Whoever
+    holds the key can therefore ask for any hex.pm user's address. Unset, the
+    lookup fails closed. Rotation is manual on both sides, as for item 10.
+    `mix generate_hex_service_key` makes a pair, and the public half goes
+    into hex.pm's pinned set under a new `kid` before the old one leaves it.
 12. **API consumers: escape the markdown and HTML fields before rendering
-   them.** The JSON API serves stored author content as written; Varsel
-   sanitizes at its own render sinks, not at rest (§9).
+    them.** The JSON API serves stored author content as written
+    (`D-AT-REST`).
 
 ---
 
 ## 11. Known misuse patterns
 
-- **Treating any configured MITRE endpoint as a sandbox.** The publish
-  pipeline has no dry-run. *What it looks like:* pointing
-  `MITRE_CVE_API_BASE_URL` at staging and running a publish to "test" the
-  flow. *Why unsafe:* every publish leaves the machine and mutates a real
-  record at whichever endpoint is configured. *Instead:* exercise the flow
-  against a mocked MITRE client; lifecycle up to `approved` never calls MITRE.
-- **Pointing `repo_url` at an internal host.** A case editor trying to aim
-  server-side egress at an internal service. *Why unsafe:* would reach hosts
-  behind the app's network boundary. *Blocked by:* the https-only constraint
-  plus the public-address check, which rejects any `repo_url` whose host
-  resolves to a private/internal range — on top of the POC/assignee privilege
-  bound.
-- **Assuming `cna_override` output is validated.** It is a raw merge patch;
-  its author can produce a malformed/non-standard container. *Instead:* rely on the
-  `ValidCveRecord`/cvelint/schema validation that still runs on
-  `request_publish`.
+- **Treating any configured MITRE endpoint as a sandbox.** *What it looks
+  like:* pointing `MITRE_CVE_API_BASE_URL` at staging and running a publish
+  to "test" the flow. *Why unsafe:* the publish pipeline has no dry-run.
+  Every publish leaves the machine and mutates a real record at whichever
+  endpoint is configured (`D-STAGING`). *Instead:* exercise the flow against
+  a mocked MITRE client. The lifecycle up to `approved` never calls MITRE.
+- **Pointing `repo_url` at an internal host.** *What it looks like:* a case
+  editor tries to aim server-side egress at an internal service. *Why
+  unsafe:* it would reach hosts behind the app's network boundary. *Blocked
+  by:* the https-only constraint and the public-address check (`P-EGRESS`),
+  on top of the POC/assignee privilege bound (§4).
+- **Assuming `cna_override` output is validated.** *Why unsafe:* it is a raw
+  merge patch, and its author can produce a malformed or non-standard
+  container (`D-OVERRIDE`). *Instead:* rely on the `ValidCveRecord`, cvelint
+  and schema validation that still runs on `request_publish`.
 - **Treating a supporter as low-trust.** A supporter assigned to a case can
   read embargoed advisory content, add people to the case and drive git
-  egress; assignment is a meaningful grant, not a read-only role.
+  egress. Assignment is a meaningful grant, not a read-only role.
 
 ### 11a. Known non-findings (recurring false positives)
 
-Sobelow/credo suppressions are each documented at the suppression site —
-inline `sobelow_skip` with a reason, plus `.sobelow-skips`/`.sobelow-conf` — so
-a triager who hits one of those flags sees the justification there.
+Each Sobelow or credo suppression is documented at the suppression site: an
+inline `sobelow_skip` with a reason, plus `.sobelow-skips` and
+`.sobelow-conf`. A triager who hits one of those flags sees the justification
+there.
 
 | ID | Reported as | Why it is not a finding |
 | --- | --- | --- |
-| `KNF-ROUTER` | "Route X has no authentication check." | No route does. The router resolves an actor and stops; the policy on the first action the page runs is the check. Grepping the router for a role gate finds nothing by design (§4). |
-| `KNF-EMPTY` | "Reading resource X as an anonymous caller returns success." | For a filter-scoped resource it returns `{:ok, []}` — success with no rows, which is how an Ash filter policy denies (§4). A finding only if rows actually come back, and none do. |
-| `KNF-AUTHORIZE-FALSE` | "`authorize?: false` appears in the code." | Only under `test/` and `dev/`, which a `prod` build does not compile. App code carries none: the flag is banned by a credo check, and internal operations run as policy-named identities (`P-AUTHZ`). |
-| `KNF-CVELINT` | "The `cvelint` call passes user input to an external program." | The binary is executed directly — no shell — with a fixed argument list, and the record reaches it on stdin rather than as an argument (`P-NO-SHELL`). |
-| `KNF-SSRF` | "`Exgit.clone(repo_url)` is an SSRF sink." | Constrained to https and a public-resolving host, pinned at connect (`P-EGRESS`). The residual reach to *public* hosts is deliberate (§9) and needs POC/assignee privilege (§4). |
-| `KNF-RESOLVE` | "A supporter can resolve proposals like a POC." | Accepting or declining a proposal on an assigned case is intended supporter authority; assignment is the grant (§11). |
-| `KNF-AVATAR` | "An avatar URL exposes the MD5 of a user's email." | Known and accepted (§9): the hash confirms a guessed address to someone who can already read that user's row. Reported often because the hash is recognisable. |
-| `KNF-STALE` | "A concurrent edit fails with a stale-record error." | The optimistic lock doing its job (§4): the row moved between read and write, the write rolled back whole, and a reload-and-retry succeeds. Not a data race — it is what prevents one. |
-| `KNF-MANUAL-TOKEN` | "The manual-request token lets its holder act as the POC." | It authorizes the two steps of one request: read that request's body, and post one answer that is recorded only if it names the request's repository and advisory. The recording runs actions that still demand the POC role and revokes the token. It is an AshAuthentication token of purpose `github_manual`, which the library refuses as a bearer credential, so it cannot stand in for a session and reaches no other action (§4). |
+| `KNF-ROUTER` | "Route X has no authentication check." | No route does. The router resolves an actor and stops. The policy on the first action the page runs is the check (§4). |
+| `KNF-EMPTY` | "Reading resource X as an anonymous caller returns success." | For a filter-scoped resource it returns `{:ok, []}`: success with no rows, which is how an Ash filter policy denies (§4). A finding only if rows come back, and none do. |
+| `KNF-AUTHORIZE-FALSE` | "`authorize?: false` appears in the code." | Only under `test/` and `dev/`, which a `prod` build does not compile. App code carries none (`P-AUTHZ`). |
+| `KNF-CVELINT` | "The `cvelint` call passes user input to an external program." | The binary is executed directly, with no shell and a fixed argument list. The record reaches it on stdin, not as an argument (`P-NO-SHELL`). |
+| `KNF-SSRF` | "`Exgit.clone(repo_url)` is an SSRF sink." | Constrained to https and a public-resolving host, pinned at connect (`P-EGRESS`). The residual reach to public hosts is deliberate (`D-PUBLIC-HOST`) and needs POC/assignee privilege (§4). |
+| `KNF-RESOLVE` | "A supporter can resolve proposals like a POC." | Accepting or declining a proposal on an assigned case is intended supporter authority. Assignment is the grant (§2, §11). |
+| `KNF-AVATAR` | "An avatar URL exposes the MD5 of a user's email." | Known and accepted (`D-AVATAR`). The hash confirms a guessed address to someone who can already read that user's row. |
+| `KNF-STALE` | "A concurrent edit fails with a stale-record error." | The optimistic lock doing its job (§4). The row moved between read and write, the write rolled back whole, and a reload-and-retry succeeds. Not a data race: the lock is what prevents one. |
+| `KNF-MANUAL-TOKEN` | "The manual-request token lets its holder act as the POC." | It authorizes the two steps of one request: read that request's body, and post one answer. The answer is recorded only if it names the request's repository and advisory. The recording runs actions that still demand the POC role, and revokes the token. The token has the purpose `github_manual`, which the library refuses as a bearer credential. It cannot stand in for a session and reaches no other action (§4). |
 | `KNF-HIGHLIGHT` | "`code_block/1` passes highlighter output to `raw/1` without the sanitizer." | The highlighter escapes its input, so a payload renders as inert text (§6a, `P-RENDER`). |
-| `KNF-API-MARKDOWN` | "Markdown from the JSON API is not escaped." | Sanitization runs at each render sink, not at rest (§9). Escaping is the consumer's obligation (§10). |
+| `KNF-API-MARKDOWN` | "Markdown from the JSON API is not escaped." | Sanitization runs at each render sink, not at rest (`D-AT-REST`). Escaping is the consumer's obligation (§10 item 12). |
 
 **An entry here describes an outcome, not a promise to disregard the
-evidence.** Each says what the code does and why the flag is expected. A
-report that *demonstrates* the stated control does not hold — a caller string
-that reaches a shell, an anonymous read that returns rows — is `VALID`, not
-`KNOWN-NON-FINDING`. Match on the behaviour, not on the shape of the report.
+evidence.** Each entry says what the code does and why the flag is expected.
+A report that demonstrates that the stated control does not hold is `VALID`,
+not `KNOWN-NON-FINDING`. Examples: a caller string that reaches a shell, an
+anonymous read that returns rows. Match on the behaviour, not on the shape of
+the report.
 
 ---
 
 ## 12. Conditions that would change this model
 
-- Adding a **plugin/extension/webhook** surface, or any dynamic code/tool
-  loading (today the MCP/GraphQL tool list is fixed).
+- Adding a **plugin/extension/webhook** surface, or any dynamic code or tool
+  loading. Today the MCP/GraphQL tool list is fixed (§2).
 - Making Varsel **multi-tenant** or self-hostable by third-party CNAs.
 - Accepting a **new attacker-controllable input** that reaches a subprocess,
-  a network egress, or an unsafe render sink — especially any new consumer of
-  `report_json` beyond the triage UI, or any new `unsafe: true` render path.
-- **Taking on volume-based DoS as a goal** — adding in-app rate limiting to a
+  a network egress, or an unsafe render sink. In particular: any new consumer
+  of `report_json` beyond the triage UI, or any new `unsafe: true` render
+  path.
+- **Taking on volume-based DoS as a goal**: adding in-app rate limiting to a
   surface beyond report submission, or otherwise defending request volume in
-  the application rather than at the edge. That moves the surface out of §3
-  and into a §8 property, and the model updates in the same change.
+  the application and not at the edge. That moves the surface out of §3 and
+  into a §8 property.
 - **Adding a GraphQL subscription.** None is declared today, so `/ws/gql`
-  carries no live data path; adding one puts pushed data on a transport whose
-  authentication is written by hand rather than inherited from the router
-  (§4).
-- **Adding a third login provider**, or changing what a provider's `sub` means
-  — account identity rests on that value being stable and non-reusable (§7).
+  carries no live data path. A subscription puts pushed data on a transport
+  whose authentication is written by hand (§4, `D-WS-LOGIN`).
+- **Adding a third login provider**, or changing what a provider's `sub`
+  means. Account identity rests on that value being stable and non-reusable
+  (`P-IDENTITY`, §7).
 - **Giving `CveValidation` a policy**, or adding another resource with no
-  policy authorizer. The login gate on `/gql` and `/mcp` is currently the only
-  thing scoping those actions (§4).
+  policy authorizer. The login gate on `/gql` and `/mcp` is currently the
+  only thing that scopes those actions (§4).
 - **Exposing a paper-trail version resource** on any surface. The absence of
   a surface is all that keeps those rows private (§4).
 - Opening any **currently-public read** to more data, or any
   **currently-POC-only** action to supporters.
-- Adding another **build-gated authentication or authorization bypass**
-  (as the mock login is, §5a), or making an existing one reachable in a
-  `prod` build — whether by runtime flag or by compiling `dev/` into it.
+- Adding another **build-gated authentication or authorization bypass** like
+  the mock login (§5a), or making an existing one reachable in a `prod`
+  build, by runtime flag or by compiling `dev/` into it.
 - Removing a resource's strict `actor_present()` policy, or adding a private
-  resource without one. The check is what turns an anonymous request into a
-  refusal instead of an empty result (§4), and it is the only reason a
-  console page can ask `Ash.can?` whether to render at all. Dropping it does
-  not open a hole — the filter policies still scope the rows — but it does
-  silently change a 401 into a blank page, and the model's claim that the two
-  layers agree stops holding.
-- **Widening a policy's condition past reads** — a `policy always()`, or an
+  resource without one. The check turns an anonymous request into a refusal
+  instead of an empty result (§4). It is also the only reason a console page
+  can ask `Ash.can?` whether to render. Dropping it does not open a hole,
+  because the filter policies still scope the rows. It does silently change a
+  401 into a blank page, and the model's claim that the two layers agree
+  stops holding.
+- **Widening a policy's condition past reads**: a `policy always()`, or an
   `action_type` list that picks up writes. A broad policy that grants decides
-  every action no other policy names, which is what turns "an action nobody
-  wrote a policy for" from refused into permitted (§4).
+  every action no other policy names, so an action nobody wrote a policy for
+  changes from refused to permitted (§4).
 - Adding a state-machine resource or update action **outside the
-  optimistic-lock pattern**, exempting one from it beyond the ones §4
-  names, or **widening the import's upsert condition** —
-  each reopens the stale-write and import-overwrite classes `P-EDIT-STATE` and `P-IMPORT`
-  close.
+  optimistic-lock pattern**, exempting one from it beyond the ones §4 names,
+  or **widening the import's upsert condition**. Each reopens a class that
+  `P-EDIT-STATE` (stale write) or `P-IMPORT` (import overwrite) closes.
 - **Adding an update to `Case`, `CveRecord` or `Proposal` that no policy
   names.** The state-machine policy grants it to everyone (§4).
 - Re-introducing a **route-level role gate** in the router. The model rests
-  on there being exactly one place that decides (§4); a second one that can
-  drift from the policies is the condition this section exists to catch.
-- **Widening what a manual-request token reaches** — a longer life, a second
+  on exactly one place that decides (§4). A second one can drift from the
+  policies.
+- **Widening what a manual-request token reaches**: a longer life, a second
   use, or a step beyond the request's own body and answer. The token is the
   whole of the authorization on `/api/github/manual` (§4).
-- **A new builder of a service actor outside the subsystem it names.** That
-  each `Varsel.Service` actor comes only from its own subsystem is what the
-  policies naming its system authorize (§4). Another builder makes the actor
-  say less than the policy reading it assumes.
-- **Exposing BEAM distribution beyond the private 6PN segment**, or clustering
-  across a boundary the org does not control — the §3 exclusion assumes that
-  port is unreachable, and nothing but the network keeps it so.
-- A report that **cannot be routed** to a §13 disposition — a `MODEL-GAP`;
-  add the property to §8/§9 rather than making an ad-hoc call.
+- **A new builder of a service actor outside the subsystem it names.** The
+  policies that name a system rely on its `Varsel.Service` actor coming only
+  from that subsystem. §4 names the one actor that has several builders.
+  Another builder makes the actor say less than the policy that reads it
+  assumes.
+- **Exposing BEAM distribution beyond the private 6PN segment**, or
+  clustering across a boundary the org does not control. The §3 exclusion
+  assumes that port is unreachable, and nothing but the network keeps it so.
+- A report that **cannot be routed** to a §13 disposition, which is a
+  `MODEL-GAP`. Add the property to §8 or §9. Do not make an ad-hoc call.
 
 ---
 
@@ -1706,16 +1707,16 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
 
 | Disposition | Meaning | Licensed by |
 | --- | --- | --- |
-| `VALID` | Violates a §8 property via an in-scope §7 adversary and §6 input. | §8, §6, §7 |
-| `VALID-HARDENING` | No §8 property broken, but a §11 misuse is easy enough to warrant hardening (e.g. a `repo_url` public-host allowlist on top of the https + public-address checks). Fixed at maintainer discretion. | §11 |
-| `OUT-OF-MODEL: trusted-input` | Requires control of an input the model marks trusted at that privilege (e.g. `repo_url`/`cna_override` from below POC/assignee; `cve_json` on the publish path from below POC; catalog-sync URLs). | §6 |
+| `VALID` | Violates a §8 property through an in-scope §7 adversary and a §6 input. | §8, §6, §7 |
+| `VALID-HARDENING` | No §8 property is broken, but a §11 misuse is easy enough to warrant hardening. Example: a `repo_url` public-host allowlist on top of the https and public-address checks. Fixed at maintainer discretion. | §11 |
+| `OUT-OF-MODEL: trusted-input` | Requires control of an input that the model marks trusted at that privilege. Examples: `repo_url` or `cna_override` from below POC/assignee, `cve_json` on the publish path from below POC, catalog-sync URLs. | §6 |
 | `OUT-OF-MODEL: adversary-not-in-scope` | Requires POC privilege, DB/host or private-network access, a TLS break, a hex.pm intake key, or control of MITRE/GitHub/Hex.pm/SMTP. | §7 |
 | `OUT-OF-MODEL: unsupported-component` | Lands in the `/dev/*` tooling, or in the mock login (`/auth/user/mock/*`). | §3 |
-| `OUT-OF-MODEL: non-default-build` | Only manifests in a release built from a non-`prod` `MIX_ENV` (which ships `dev/`), or with `TEST_DEPLOYMENT` misconfigured. | §5a |
-| `OUT-OF-MODEL: dependency-contract` | The root cause is inside a dependency that Varsel used as documented. Reported upstream; Varsel ships the fix by updating the dependency. | §6b |
-| `BY-DESIGN: property-disclaimed` | Concerns a §9 disclaimed property or a §3 non-goal (volume-based DoS, `repo_url` egress to any public host within privilege, non-transactional outbound effects, at-rest sanitization, unbounded row/outbound-traffic counts). Per-operation bounds (`P-BOUNDS`) still apply; a report that one is missing or ineffective is not this. | §9, §3 |
+| `OUT-OF-MODEL: non-default-build` | Manifests only in a release built from a non-`prod` `MIX_ENV` (which ships `dev/`), or with `TEST_DEPLOYMENT` misconfigured. | §5a |
+| `OUT-OF-MODEL: dependency-contract` | The root cause is inside a dependency that Varsel used as documented. Reported upstream. Varsel ships the fix by updating the dependency. | §6b |
+| `BY-DESIGN: property-disclaimed` | Concerns a §9 disclaimed property or a §3 non-goal: volume-based DoS, `repo_url` egress to any public host within privilege, non-transactional outbound effects, at-rest sanitization, unbounded row or outbound-traffic counts. Per-operation bounds (`P-BOUNDS`) still apply. A report that one is missing or ineffective is not this. | §9, §3 |
 | `KNOWN-NON-FINDING` | Matches a §11a recurring false positive. | §11a |
-| `MODEL-GAP` | Routes to none of the above; triggers a §12 revision. | §12 |
+| `MODEL-GAP` | Routes to none of the above. Triggers a §12 revision. | §12 |
 
 **Precedence. The first rule that matches wins:**
 
@@ -1735,22 +1736,22 @@ that reaches a shell, an anonymous read that returns rows — is `VALID`, not
 **Three notes on the order:**
 
 - **Dev-only code routes two ways.** If the report turns on that code being
-  **present in a production build**, it is `non-default-build`, whatever the
-  code then does. If it turns on how that code behaves where it does belong,
-  it is `unsupported-component`.
+  present in a production build, it is `non-default-build`, whatever the code
+  then does. If it turns on how that code behaves where it does belong, it is
+  `unsupported-component`.
 - **A `repo_url` report turns on how the host resolves**, never on how the
-  name looks. Resolves privately → `KNOWN-NON-FINDING`, the check already
-  rejects it, at save time and again when the clone connects. Resolves
-  publicly → `BY-DESIGN`, any public host is allowed on purpose. A report
-  that gets a clone to actually reach a private address — by rebinding or
-  otherwise — is `VALID` against `P-EGRESS`.
+  name looks. If the host resolves privately, the report is
+  `KNOWN-NON-FINDING` (`KNF-SSRF`): the check already rejects it. If the host
+  resolves publicly, the report is `BY-DESIGN` (`D-PUBLIC-HOST`). A report
+  that gets a clone to reach a private address, by rebinding or otherwise, is
+  `VALID` against `P-EGRESS`.
 - **A wrong-actor report turns on which policies match the action** (§4), not
-  on the framework's default. Read them; a matching policy that grants what
+  on the framework's default. Read them. A matching policy that grants what
   the §2 caller roles do not is `VALID`.
 
 **Escalate rather than close when a claim rests on somebody else.** One claim
 here holds only while something outside this codebase does: that a login
-provider keeps a subject stable and non-reusable (§7). A report arguing that
-no longer holds is **escalated to the maintainers, not closed against the
-reporter** — record the disposition for tracking, but answer the reporter as
-an open question. Everything else in §13 closes on its own authority.
+provider keeps a subject stable and non-reusable (§7). A report that argues
+this no longer holds is escalated to the maintainers, not closed against the
+reporter. Record the disposition for tracking, and answer the reporter as an
+open question. Everything else in §13 closes on its own authority.
