@@ -1237,7 +1237,12 @@ defmodule VarselWeb.CaseDetailLive do
         />
       </.page_container>
 
-      <.people_picker_modal :if={@people_picker} search={@people_picker} grant_form={@grant_form} />
+      <.people_picker_modal
+        :if={@people_picker}
+        search={@people_picker}
+        grant_form={@grant_form}
+        can_assign={Cases.can_assign_case_user?(@current_user, %{case_id: @case_record.id})}
+      />
 
       <.credit_picker_modal
         :if={@credit_picker}
@@ -2333,7 +2338,10 @@ defmodule VarselWeb.CaseDetailLive do
       </ul>
 
       <button
-        :if={Cases.can_assign_case_user?(@current_user, %{case_id: @case_record.id})}
+        :if={
+          Cases.can_assign_case_user?(@current_user, %{case_id: @case_record.id}) or
+            Cases.can_grant_case_access?(@current_user, @case_record, nil, nil)
+        }
         class="btn btn-outline btn-sm mt-3"
         phx-click="open_people_picker"
       >
@@ -2392,13 +2400,14 @@ defmodule VarselWeb.CaseDetailLive do
 
   attr :search, :map, required: true
   attr :grant_form, Form, required: true
+  attr :can_assign, :boolean, required: true
 
   defp people_picker_modal(assigns) do
     ~H"""
     <.modal id="people-picker-modal" title="Add someone to the case" on_cancel="cancel_people_picker">
       <div class="space-y-4">
         <form
-          :if={offers_accounts?(@search)}
+          :if={@can_assign and offers_accounts?(@search)}
           id="assign-user-form"
           phx-change="search_assignee"
           phx-submit="assign_user"
