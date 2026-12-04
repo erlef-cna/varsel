@@ -3344,6 +3344,26 @@ defmodule VarselWeb.CaseLiveTest do
       assert to_string(invite.username) == "octocat"
     end
 
+    test "an assigned supporter adds someone by handle", %{
+      conn: conn,
+      poc: poc,
+      supporter: supporter
+    } do
+      case_record = Fixtures.open_case(poc)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+      {:ok, lv, _html} = conn |> log_in(supporter) |> live(~p"/cases/#{case_record.id}")
+
+      lv |> element("button[phx-click='open_people_picker']") |> render_click()
+
+      refute has_element?(lv, "#assign-user-form")
+
+      grant(lv, %{"strategy" => "github", "username" => "octocat"})
+
+      assert render(lv) =~ "github/octocat"
+      assert [invite] = Cases.list_case_invites!(actor: poc)
+      assert to_string(invite.username) == "octocat"
+    end
+
     test "a hex.pm handle becomes an invite", %{conn: conn, poc: poc} do
       case_record = Fixtures.open_case(poc)
       lv = open_picker(conn, poc, case_record)
