@@ -196,7 +196,7 @@ defmodule Varsel.Cases.Derivation.EmitTest do
       }
 
       assert %{"versions" => [entry], "issues" => []} =
-               Emit.channel(channel, [range("OTP-26.0", "OTP-27.3.4.3")], [])
+               Emit.channel(channel, [range("OTP-26.0", "OTP-27.3.4.3")], otp_application: "tftp")
 
       assert entry["version"] == "1.2"
       assert entry["lessThan"] == "1.2.1"
@@ -212,7 +212,24 @@ defmodule Varsel.Cases.Derivation.EmitTest do
         tag_suffixes: []
       }
 
-      assert Emit.channel(channel, [range("OTP-26.0", "OTP-26.2.5.15")], []) == %{
+      assert Emit.channel(channel, [range("OTP-26.0", "OTP-26.2.5.15")], otp_application: "tftp") ==
+               %{
+                 "versions" => [],
+                 "issues" => ["cannot resolve tftp's version for a range"]
+               }
+    end
+
+    test "a bound that is not an OTP release is an issue" do
+      channel = %PackageChannel{
+        purl_type: "otp",
+        name: "tftp",
+        version_type: :otp,
+        tag_suffixes: []
+      }
+
+      ranges = [range("v2.0.0-nervescloud-dashboard-demo-1", "v2.1.0")]
+
+      assert Emit.channel(channel, ranges, otp_application: "tftp") == %{
                "versions" => [],
                "issues" => ["cannot resolve tftp's version for a range"]
              }
@@ -228,7 +245,9 @@ defmodule Varsel.Cases.Derivation.EmitTest do
 
       boundaries = %{introduced: "26.0", fixed: ["26.2.5.15", "27.3.4.3"], open?: true}
 
-      assert Emit.channel(channel, [range("OTP-26.0", "OTP-26.2.5.15")], boundaries: boundaries) ==
+      opts = [boundaries: boundaries, otp_application: "tftp"]
+
+      assert Emit.channel(channel, [range("OTP-26.0", "OTP-26.2.5.15")], opts) ==
                %{"versions" => [], "issues" => ["cannot resolve tftp's version for a range"]}
     end
 
@@ -242,8 +261,10 @@ defmodule Varsel.Cases.Derivation.EmitTest do
 
       boundaries = %{introduced: "26.0", fixed: ["26.2.5.15", "27.3.4.3"], open?: true}
 
+      opts = [boundaries: boundaries, otp_application: "ssh"]
+
       assert %{"versions" => [entry], "issues" => []} =
-               Emit.channel(channel, [range("OTP-26.0", "OTP-26.2.5.15")], boundaries: boundaries)
+               Emit.channel(channel, [range("OTP-26.0", "OTP-26.2.5.15")], opts)
 
       assert entry["version"] == "5.0"
       assert entry["lessThan"] == "*"
@@ -264,7 +285,7 @@ defmodule Varsel.Cases.Derivation.EmitTest do
 
       ranges = [range("OTP-26.0", "OTP-26.2.5.15"), range("OTP-27.0", "OTP-27.3.4.3")]
 
-      assert Emit.channel(channel, ranges, []) == %{
+      assert Emit.channel(channel, ranges, otp_application: "ssh") == %{
                "versions" => [
                  %{
                    "version" => "5.0",
@@ -292,23 +313,10 @@ defmodule Varsel.Cases.Derivation.EmitTest do
       }
 
       assert %{"versions" => [%{"version" => "5.0", "lessThan" => "*"}]} =
-               Emit.channel(channel, [range("OTP-26.0", :unbounded)], [])
+               Emit.channel(channel, [range("OTP-26.0", :unbounded)], otp_application: "ssh")
     end
 
-    # A pkg:otp channel on Elixir's repo versions with Elixir, not with OTP.
-    test "a pkg:otp channel versioned as semver stays plain semver" do
-      channel = %PackageChannel{
-        purl_type: "otp",
-        name: "elixir",
-        version_type: :semver,
-        tag_suffixes: []
-      }
-
-      assert %{"versions" => [%{"version" => "1.5.0", "versionType" => "semver"}]} =
-               Emit.channel(channel, [range("v1.5.0", "v1.20.1")], [])
-    end
-
-    test "an otp-versioned channel naming no application keeps the release bounds" do
+    test "without an application the OTP release bounds stay as published" do
       channel = %PackageChannel{
         purl_type: "software-id",
         namespace: "erlang.org",
@@ -662,7 +670,7 @@ defmodule Varsel.Cases.Derivation.EmitTest do
 
       ranges = [range("OTP-26.0", "OTP-26.2.5.15"), range("OTP-27.0", "OTP-27.3.4.3")]
 
-      assert Emit.github(channel, ranges, []) == [
+      assert Emit.github(channel, ranges, otp_application: "ssh") == [
                %{
                  "vulnerable_version_range" => ">= 5.0",
                  "patched_versions" => ["5.1.4.12", "5.2.3.4"]
@@ -678,7 +686,8 @@ defmodule Varsel.Cases.Derivation.EmitTest do
         tag_suffixes: []
       }
 
-      assert Emit.github(channel, [range("OTP-26.0", "OTP-26.2.5.15")], []) == []
+      assert Emit.github(channel, [range("OTP-26.0", "OTP-26.2.5.15")], otp_application: "tftp") ==
+               []
     end
   end
 

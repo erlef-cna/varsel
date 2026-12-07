@@ -14,10 +14,9 @@ defmodule Varsel.Cases.Derivation.Emit do
   purl type:
 
     * **semver** — bare bounded ranges.
-    * **otp** — OTP release bounds as published (`17.0`, `27.3.4`). A channel
-      naming a single OTP application (`pkg:otp/<app>`) has each bound
-      translated to that application's own version through
-      `Varsel.Cases.Derivation.OtpVersionsTable`.
+    * **otp** — OTP release bounds as published (`17.0`, `27.3.4`). Given an
+      `:otp_application`, each bound is translated to that application's own
+      version through `Varsel.Cases.Derivation.OtpVersionsTable`.
     * **git** — a commit-SHA range per introducing commit, bounded by the fix
       commits descending from it: commit SHAs are opaque, so no release version
       appears here.
@@ -59,8 +58,9 @@ defmodule Varsel.Cases.Derivation.Emit do
   "issues" => [...]}`. `pending` is added by the caller (it is package-level).
 
   `opts` carries the boundary facts the git version type needs
-  (`:intro_shas` / `:fix_shas`), the derived `:boundaries`, and the package's
-  effective `:default_status`.
+  (`:intro_shas` / `:fix_shas`), the derived `:boundaries`, the package's
+  effective `:default_status`, and `:otp_application`, the OTP application whose
+  own versions the OTP release bounds translate to.
   """
   @spec channel(PackageChannel.t(), [range()], keyword()) :: %{
           required(String.t()) => [map()]
@@ -155,10 +155,10 @@ defmodule Varsel.Cases.Derivation.Emit do
   @spec github(PackageChannel.t(), [range()], keyword()) :: [map()]
   def github(channel, ranges, opts) do
     version_type = version_type(channel)
+    app = Keyword.get(opts, :otp_application)
 
     with false <- version_type == :git,
-         {:ok, spans} <-
-           map_all(affected_spans(ranges, opts), &translate_span(channel, version_type, &1)) do
+         {:ok, spans} <- map_all(affected_spans(ranges, opts), &translate_span(app, &1)) do
       github_ranges(version_type, spans)
     else
       _git_or_untranslatable -> []
@@ -200,16 +200,16 @@ defmodule Varsel.Cases.Derivation.Emit do
 
   defp patched(spans), do: for(%{until: until} <- spans, is_binary(until), do: until)
 
-  defp translate_span(channel, version_type, %{from: from, until: until}) do
-    with {:ok, from} <- translate_bound(channel, version_type, from, &lower_bound/3),
-         {:ok, until} <- translate_bound(channel, version_type, until, &upper_bound/3) do
+  defp translate_span(app, %{from: from, until: until}) do
+    with {:ok, from} <- translate_bound(app, from, &lower_bound/2),
+         {:ok, until} <- translate_bound(app, until, &upper_bound/2) do
       {:ok, %{from: from, until: until}}
     end
   end
 
-  defp translate_bound(_channel, _version_type, nil, _bound), do: {:ok, nil}
+  defp translate_bound(_app, nil, _bound), do: {:ok, nil}
 
-  defp translate_bound(channel, version_type, tag, bound), do: bound.(channel, version_type, bare(tag))
+  defp translate_bound(app, tag, bound), do: bound.(app, bare(tag))
 
   defp affected_spans(ranges, opts) do
     case Keyword.get(opts, :default_status, :unaffected) do
@@ -275,22 +275,23 @@ defmodule Varsel.Cases.Derivation.Emit do
 
   defp versions(channel, version_type, ranges, opts) do
     statused = statused_ranges(ranges, opts)
+    app = Keyword.get(opts, :otp_application)
 
     if VersionComparator.total_order?(version_type) do
-      flat_versions(channel, version_type, statused)
+      flat_versions(channel, version_type, app, statused)
     else
-      status_change_versions(channel, version_type, statused, opts)
+      status_change_versions(channel, version_type, app, statused, opts)
     end
   end
 
-  defp status_change_versions(channel, version_type, statused, opts) do
+  defp status_change_versions(channel, version_type, app, statused, opts) do
     boundaries =
       opts
       |> Keyword.get(:boundaries)
       |> open_from_zero(Keyword.get(opts, :default_status, :unaffected))
 
-    case status_change_entry(channel, version_type, boundaries) do
-      nil -> flat_versions(channel, version_type, statused)
+    case status_change_entry(channel, version_type, app, boundaries) do
+      nil -> flat_versions(channel, version_type, app, statused)
       entry -> %{"versions" => [entry], "issues" => []}
     end
   end
@@ -315,57 +316,43 @@ defmodule Varsel.Cases.Derivation.Emit do
     end
   end
 
-  # A `pkg:otp` channel publishing OTP versions names one application, whose own
-  # versions differ from the release's; every other channel already speaks its
-  # package's vocabulary.
-  #
   # The two ends resolve differently. A lower bound falls forward to the first
   # release that ships the application, since a flaw introduced before the
   # application existed still reaches it once it does: `tftp` split out of
   # `inets` long after some flaws were introduced. An upper bound is exact, as a
   # fix in a release that does not ship the application says nothing about that
   # application, and a later version would invent a fix it never had.
-  defp lower_bound(%{purl_type: "otp", name: app}, :otp, version) when is_binary(app) do
+  defp lower_bound(nil, version), do: {:ok, version}
+
+  defp lower_bound(app, version) do
     if version == VersionComparator.zero(),
       do: {:ok, version},
       else: OtpVersionsTable.first_shipped_version(version, app)
   end
 
-  defp lower_bound(_channel, _version_type, version), do: {:ok, version}
+  defp upper_bound(_app, :unbounded), do: {:ok, :unbounded}
+  defp upper_bound(nil, version), do: {:ok, version}
+  defp upper_bound(app, version), do: OtpVersionsTable.app_version(version, app)
 
-  defp upper_bound(_channel, _version_type, :unbounded), do: {:ok, :unbounded}
-
-  defp upper_bound(%{purl_type: "otp", name: app}, :otp, version) when is_binary(app) do
-    OtpVersionsTable.app_version(version, app)
-  end
-
-  defp upper_bound(_channel, _version_type, version), do: {:ok, version}
-
-  defp translation_issue(%{purl_type: "otp", name: app}, :otp) when is_binary(app) do
-    "cannot resolve #{app}'s version for a range"
-  end
-
-  defp translation_issue(_channel, _version_type), do: nil
-
-  defp flat_versions(channel, version_type, statused_ranges) do
+  defp flat_versions(channel, version_type, app, statused_ranges) do
     type = to_string(version_type)
 
     statused_ranges
     |> Enum.flat_map(fn {ranges, status} -> Enum.map(ranges, &{&1, status}) end)
     |> map_all(fn {range, status} ->
-      with {:ok, translated} <- translate_range(channel, version_type, range) do
+      with {:ok, translated} <- translate_range(app, range) do
         {:ok, decorated_ranges(channel, [translated], type, status)}
       end
     end)
     |> case do
       {:ok, decorated} -> %{"versions" => Enum.concat(decorated), "issues" => []}
-      :error -> %{"versions" => [], "issues" => [translation_issue(channel, version_type)]}
+      :error -> %{"versions" => [], "issues" => ["cannot resolve #{app}'s version for a range"]}
     end
   end
 
-  defp translate_range(channel, version_type, %{from: from, until: until}) do
-    with {:ok, from} <- lower_bound(channel, version_type, bare(from)),
-         {:ok, until} <- upper_bound(channel, version_type, bare(until)) do
+  defp translate_range(app, %{from: from, until: until}) do
+    with {:ok, from} <- lower_bound(app, bare(from)),
+         {:ok, until} <- upper_bound(app, bare(until)) do
       {:ok, %{from: from, until: until}}
     end
   end
@@ -384,24 +371,24 @@ defmodule Varsel.Cases.Derivation.Emit do
     end
   end
 
-  defp status_change_entry(_channel, _version_type, nil), do: nil
-  defp status_change_entry(_channel, _version_type, %{introduced: nil}), do: nil
-  defp status_change_entry(_channel, _version_type, %{fixed: []}), do: nil
-  defp status_change_entry(_channel, _version_type, %{open?: false}), do: nil
+  defp status_change_entry(_channel, _version_type, _app, nil), do: nil
+  defp status_change_entry(_channel, _version_type, _app, %{introduced: nil}), do: nil
+  defp status_change_entry(_channel, _version_type, _app, %{fixed: []}), do: nil
+  defp status_change_entry(_channel, _version_type, _app, %{open?: false}), do: nil
 
   # One fix needs no transition: `lessThan` states the same span, and states it
   # better. An open entry claims every version above the bound, including ones
   # not released yet, and a single fix on a branch can never close a line that
   # does not exist yet, so the open form would report tomorrow's release
   # affected. The bounded form claims only what was derived.
-  defp status_change_entry(_channel, _version_type, %{fixed: [_only_one]}), do: nil
+  defp status_change_entry(_channel, _version_type, _app, %{fixed: [_only_one]}), do: nil
 
-  defp status_change_entry(channel, version_type, boundaries) do
+  defp status_change_entry(channel, version_type, app, boundaries) do
     %{introduced: introduced, fixed: fixed} = boundaries
     prefix = channel.tag_prefix || ""
 
-    with {:ok, from} <- lower_bound(channel, version_type, bare(introduced)),
-         {:ok, changes} <- map_all(fixed, &upper_bound(channel, version_type, bare(&1))) do
+    with {:ok, from} <- lower_bound(app, bare(introduced)),
+         {:ok, changes} <- map_all(fixed, &upper_bound(app, bare(&1))) do
       %{
         "version" => prefix <> from,
         "lessThan" => "*",

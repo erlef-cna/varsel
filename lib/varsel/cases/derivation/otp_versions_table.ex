@@ -44,22 +44,25 @@ defmodule Varsel.Cases.Derivation.OtpVersionsTable do
   The version `app` had when the vulnerability was introduced: its version in
   the introducing release if it shipped there, else its version in the first
   release at-or-after that ships it (apps extracted from other apps, e.g.
-  tftp split out of inets).
+  tftp split out of inets). `:error` when `intro_release` is not an OTP release.
   """
   @spec first_shipped_version(String.t(), String.t()) :: {:ok, String.t()} | :error
   def first_shipped_version(intro_release, app) do
     intro_release = normalize_release(intro_release)
 
     case app_version(intro_release, app) do
-      {:ok, version} ->
-        {:ok, version}
-
-      :error ->
-        releases()
-        |> Enum.reverse()
-        |> Enum.filter(&(OTPVersion.compare(&1, intro_release) != :lt))
-        |> Enum.find_value(:error, &ok_app_version(&1, app))
+      {:ok, version} -> {:ok, version}
+      :error -> first_shipped_after(intro_release, app, OTPVersion.release?(intro_release))
     end
+  end
+
+  defp first_shipped_after(_intro_release, _app, false), do: :error
+
+  defp first_shipped_after(intro_release, app, true) do
+    releases()
+    |> Enum.reverse()
+    |> Enum.filter(&(OTPVersion.compare(&1, intro_release) != :lt))
+    |> Enum.find_value(:error, &ok_app_version(&1, app))
   end
 
   defp ok_app_version(release, app) do
