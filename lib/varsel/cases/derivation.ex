@@ -16,16 +16,17 @@ defmodule Varsel.Cases.Derivation do
 
   ## Pipeline
 
-  1. Repo-derived channels: the package's introduced/fixed commit SHAs run
-     through `Varsel.Cases.Reachability`, which labels every release tag
-     affected/safe from git containment and flattens them into
-     `[from, until)` ranges. `Varsel.Cases.Derivation.Emit` then shapes those
-     neutral ranges into each channel's `versions[]`, in the vocabulary that
-     channel publishes in (semver, OTP release or per-application versions via
-     `OtpVersionsTable`, or commit SHAs for the repository channel).
-  2. Channel-scoped events (`package_channel_id` set, e.g. date boundaries on a
-     `:service` channel) replace the repo derivation for that channel and are
-     used verbatim.
+  1. Channel-scoped events (`package_channel_id` set, e.g. date boundaries on a
+     `:service` channel) resolve their channel verbatim.
+  2. Every other channel is resolved by a `Varsel.Cases.Derivation.Resolver`.
+     The repository channel comes first: its introduced/fixed commit SHAs, the
+     package-wide ones unless channel-scoped events override them, run through
+     `Varsel.Cases.Reachability`. That labels every release tag affected/safe
+     from git containment and flattens them into `[from, until)` ranges. Each
+     later channel reads a channel resolved before it.
+     `Varsel.Cases.Derivation.Emit` shapes the ranges into the vocabulary that
+     channel publishes in: semver, OTP release or per-application versions via
+     `OtpVersionsTable`, or commit SHAs for the repository channel.
   3. A fixed commit contained in no release is *pending*: it still bounds the
      git-versioned channel, is reported in `"pending"`, and blocks publishing
      unless the package allows unreleased fixes. An introducing commit
@@ -57,9 +58,12 @@ defmodule Varsel.Cases.Derivation do
 
   alias Varsel.Cases.AffectedPackage
   alias Varsel.Cases.Derivation.Emit
-  alias Varsel.Cases.Derivation.GitFailure
-  alias Varsel.Cases.Derivation.Platform
-  alias Varsel.Cases.Reachability
+  alias Varsel.Cases.Derivation.Repository
+  alias Varsel.Cases.Derivation.Resolver
+
+  # `OtpApplication` precedes `RepoTags`, which would otherwise claim the OTP
+  # application channels as plain OTP release channels.
+  @resolvers [Resolver.GitCommits, Resolver.OtpApplication, Resolver.RepoTags]
 
   @doc """
   Derives version data for an affected package. The package must have
@@ -67,167 +71,99 @@ defmodule Varsel.Cases.Derivation do
   """
   @spec derive(AffectedPackage.t()) :: {:ok, map()}
   def derive(package) do
-    platform = Platform.for_package(package)
+    {scoped_events, events} = Enum.split_with(package.version_events, & &1.package_channel_id)
+    repository_channel = Repository.channel(package)
 
-    {scoped_events, global_events} =
-      Enum.split_with(package.version_events, & &1.package_channel_id)
+    state = %{
+      package: package,
+      events: events,
+      repository_channel: repository_channel,
+      repository: if(repository_channel, do: nil, else: Repository.basis(package, events)),
+      resolved: overrides(package, repository_channel, scoped_events)
+    }
 
-    reach = reachability(package, platform, global_events)
-    {intro_shas, fix_shas} = boundary_shas(global_events)
+    resolved = Resolver.run(package.channels, @resolvers, state)
 
-    emit_opts = [
-      intro_shas: intro_shas,
-      fix_shas: fix_shas,
-      descendants: reach.descendants,
-      boundaries: reach.boundaries,
-      default_status: package.default_status,
-      fixed_ranges: reach.fixed_ranges
-    ]
-
-    channels =
-      Map.new(package.channels, fn channel ->
-        events = Enum.filter(scoped_events, &(&1.package_channel_id == channel.id))
-        {channel.id, derive_channel(channel, reach, events, emit_opts)}
-      end)
+    repository =
+      Resolver.repository(%{state | resolved: resolved}) || Repository.basis(package, [])
 
     {:ok,
      %{
-       "channels" => channels,
-       "cpe_matches" => cpe_matches(package, reach, emit_opts),
-       "call_outs" => reach.call_outs,
-       "issues" => reach.issues
+       "channels" => Map.new(resolved, fn {id, resolution} -> {id, resolution.result} end),
+       "cpe_matches" => cpe_matches(package, repository),
+       "call_outs" => repository.call_outs,
+       "issues" => repository.issues
      }}
   end
 
   # A package whose every distributed channel publishes commits (a service
   # deployed from its repository) has no release for a CPE range to name.
-  defp cpe_matches(package, reach, emit_opts) do
+  defp cpe_matches(package, repository) do
     distributed = Enum.reject(package.channels, &(&1.kind == :service))
+    emit_opts = Resolver.emit_opts(repository)
 
     if distributed != [] and Enum.all?(distributed, &(Emit.version_type(&1) == :git)) do
       Emit.git_cpe_matches(emit_opts)
     else
-      Emit.cpe_matches(reach.ranges, emit_opts)
+      Emit.cpe_matches(repository.ranges, emit_opts)
     end
-  end
-
-  defp reachability(%{repo_url: nil}, _platform, _events), do: empty_reachability()
-
-  defp reachability(package, platform, events) do
-    {intros, fixes} = boundary_shas(events)
-    explicit = explicit_versions(events)
-
-    cond do
-      intros == [] and fixes == [] and explicit == [] ->
-        empty_reachability()
-
-      package.repo_unreachable ->
-        unreachable_reachability(package, platform, explicit)
-
-      true ->
-        derive_from_repo(package, platform, intros, fixes, explicit)
-    end
-  end
-
-  defp derive_from_repo(package, platform, intros, fixes, explicit) do
-    case Reachability.derive(package.repo_url, intros, fixes,
-           comparator: platform.kind,
-           include_prereleases: package.include_prereleases,
-           explicit_versions: explicit
-         ) do
-      {:ok, result} ->
-        result
-
-      {:error, reason} ->
-        %{
-          empty_reachability()
-          | issues: ["cannot resolve versions: #{GitFailure.message(reason)}"]
-        }
-    end
-  end
-
-  # Declaring the repository unreachable waives git, not the boundaries
-  # themselves: with no version stated, nothing is left to bound a range.
-  defp unreachable_reachability(_package, _platform, []) do
-    %{
-      empty_reachability()
-      | issues: ["repository is unreachable and no version boundaries were given"]
-    }
-  end
-
-  defp unreachable_reachability(package, platform, explicit) do
-    {:ok, result} =
-      Reachability.derive_from_versions(explicit,
-        comparator: platform.kind,
-        include_prereleases: package.include_prereleases
-      )
-
-    result
-  end
-
-  defp empty_reachability do
-    %{
-      ranges: [],
-      fixed_ranges: [],
-      boundaries: %{introduced: nil, fixed: [], open?: false},
-      call_outs: [],
-      open?: false,
-      pending_fixes: [],
-      unreleased_intros: [],
-      descendants: %{},
-      issues: []
-    }
-  end
-
-  # Releases the repository never tagged, which git containment cannot place. An
-  # event may carry both a SHA and a version: the SHA bounds the git entry, the
-  # version names the untagged release for the versioned channels.
-  defp explicit_versions(events) do
-    for %{version: version} = event <- events, is_binary(version), do: {event.event, version}
-  end
-
-  defp boundary_shas(events) do
-    {intros, fixes} =
-      events
-      |> Enum.filter(& &1.commit_sha)
-      |> Enum.split_with(&(&1.event == :introduced))
-
-    {Enum.map(intros, & &1.commit_sha), Enum.map(fixes, & &1.commit_sha)}
   end
 
   ## --------------------------------------------------------------- channels
 
+  # A channel with channel-scoped events is resolved from them alone, before any
+  # resolver runs.
+  defp overrides(package, repository_channel, scoped_events) do
+    for channel <- package.channels,
+        events = Enum.filter(scoped_events, &(&1.package_channel_id == channel.id)),
+        events != [],
+        into: %{} do
+      basis =
+        if repository_channel && channel.id == repository_channel.id,
+          do: Repository.basis(package, events),
+          else: override_basis(events)
+
+      {channel.id, %{result: override_result(channel, events), basis: basis}}
+    end
+  end
+
   # Scoped ranges are asserted by hand, so the unaffected spans an `unknown`
   # default would owe cannot be derived from them.
-  defp derive_channel(channel, _reach, [_ | _] = scoped_events, _emit_opts) do
-    result = derive_scoped_channel(channel, scoped_events)
+  defp override_result(channel, events) do
+    intro = Enum.find(events, &(&1.event == :introduced))
+    fixes = Enum.filter(events, &(&1.event == :fixed))
+    result = scoped_versions(intro, fixes, channel |> Emit.version_type() |> to_string())
 
     result
     |> Map.put("github_ranges", Emit.github_from_versions(result["versions"]))
     |> Map.put("default_status", "unaffected")
   end
 
-  defp derive_channel(%{kind: :service}, _reach, [], _emit_opts) do
-    []
-    |> channel_result(["service channels need channel-scoped version events"])
-    |> Map.put("github_ranges", [])
-    |> Map.put("default_status", "unaffected")
+  defp override_basis(events) do
+    case Enum.find(events, &(&1.event == :introduced)) do
+      nil -> nil
+      intro -> override_basis(intro, Enum.filter(events, &(&1.event == :fixed)))
+    end
   end
 
-  defp derive_channel(channel, reach, [], emit_opts) do
-    channel
-    |> Emit.channel(reach.ranges, emit_opts)
-    |> Map.put("github_ranges", Emit.github(channel, reach.ranges, emit_opts))
-    |> Map.put("default_status", to_string(Keyword.fetch!(emit_opts, :default_status)))
-    |> Map.put("pending", reach.pending_fixes)
-    |> Map.put("unreleased_intros", reach.unreleased_intros)
-  end
+  defp override_basis(intro, fixes) do
+    from = boundary_value(intro)
+    fixed = Enum.map(fixes, &boundary_value/1)
+    untils = if fixed == [], do: [:unbounded], else: fixed
 
-  defp derive_scoped_channel(channel, events) do
-    intro = Enum.find(events, &(&1.event == :introduced))
-    fixes = Enum.filter(events, &(&1.event == :fixed))
-
-    scoped_versions(intro, fixes, channel |> Emit.version_type() |> to_string())
+    %{
+      ranges: for(until <- untils, do: %{from: from, until: until}),
+      fixed_ranges: [],
+      boundaries: %{introduced: from, fixed: fixed, open?: false},
+      default_status: :unaffected,
+      pending: [],
+      unreleased_intros: [],
+      intro_shas: [],
+      fix_shas: [],
+      descendants: %{},
+      call_outs: [],
+      issues: []
+    }
   end
 
   defp scoped_versions(nil, _fixes, _version_type) do

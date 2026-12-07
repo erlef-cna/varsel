@@ -22,7 +22,8 @@ defmodule Varsel.Cases.VersionEvent do
 
   `package_channel_id` is nil for facts that apply to every channel of the
   package; set, it scopes the fact to one channel (e.g. date boundaries on a
-  `:hosted` channel).
+  `:hosted` channel) and to the channels whose versions derive from it (see
+  `Varsel.Cases.Derivation.Resolver`).
   """
 
   use Ash.Resource,

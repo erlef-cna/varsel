@@ -125,6 +125,46 @@ defmodule Varsel.Cases.DerivationTest do
     assert derivation["channels"][channels[:git].id]["github_ranges"] == []
   end
 
+  test "commits scoped to the repository channel bound the tag-derived channels", %{
+    poc: poc,
+    case: case_record
+  } do
+    StubGitBackend.stub_tags(%{
+      {@repo, @intro_sha} => ["v0.1.0", "v1.0.0", "v2.10.0"],
+      {@repo, @fix_sha} => ["v2.10.0"]
+    })
+
+    {package, channels} =
+      package_with_channels(poc, case_record, [{:hex, %{name: "acme_lib"}}], [])
+
+    for attrs <- [
+          %{event: :introduced, commit_sha: @intro_sha},
+          %{event: :fixed, commit_sha: @fix_sha}
+        ] do
+      Cases.add_version_event!(
+        Map.merge(
+          %{
+            case_id: case_record.id,
+            affected_package_id: package.id,
+            package_channel_id: channels[:git].id
+          },
+          attrs
+        ),
+        actor: poc
+      )
+    end
+
+    package = Ash.load!(package, [:version_events], authorize?: false)
+    assert {:ok, derivation} = Derivation.derive(package)
+
+    assert [%{"version" => "0.1.0", "lessThan" => "2.10.0", "versionType" => "semver"}] =
+             derivation["channels"][channels[:hex].id]["versions"]
+
+    assert derivation["cpe_matches"] == [
+             %{"versionStartIncluding" => "0.1.0", "versionEndExcluding" => "2.10.0"}
+           ]
+  end
+
   test "multi-branch fixes cut two bounded ranges", %{poc: poc, case: case_record} do
     # The intro predates every release, so it is contained everywhere. The 1.x
     # branch was fixed at v1.5.3 but that fix was NOT forward-ported, so the 2.x
@@ -491,6 +531,70 @@ defmodule Varsel.Cases.DerivationTest do
     assert [git_block] = derivation["channels"][repository_channel(package).id]["versions"]
     assert git_block["versionType"] == "git"
     assert git_block["version"] == @intro_sha
+  end
+
+  test "OTP application channels translate the release versions entered on the release channel",
+       %{
+         poc: poc,
+         case: case_record
+       } do
+    GitHubApp.seed_installation(%{id: 1, account: "erlef-cna"}, token: "ghs_erlef_cna")
+
+    Req.Test.stub(OtpVersionsTable, fn conn ->
+      Plug.Conn.send_resp(conn, 200, """
+      OTP-27.3.4.1 : ssh-5.2.3.4 stdlib-6.2.2.1 # erts-15.2.7 :
+      OTP-27.0 : ssh-5.2 stdlib-6.0 # erts-15.0 :
+      """)
+    end)
+
+    on_exit(&OtpVersionsTable.reset/0)
+
+    package =
+      Fixtures.add_affected_package(poc, case_record, %{
+        vendor: "Erlang",
+        product: "OTP",
+        repo_url: "https://github.com/erlang/otp"
+      })
+
+    [release_channel, ssh_channel] =
+      for attrs <- [
+            %{purl_type: "software-id", namespace: "erlang.org", name: "otp", version_type: :otp},
+            %{purl_type: "otp", name: "ssh", version_type: :otp}
+          ] do
+        Cases.add_package_channel!(
+          Map.merge(%{case_id: case_record.id, affected_package_id: package.id}, attrs),
+          actor: poc
+        )
+      end
+
+    for attrs <- [%{event: :introduced, version: "27.0"}, %{event: :fixed, version: "27.3.4.1"}] do
+      Cases.add_version_event!(
+        Map.merge(
+          %{
+            case_id: case_record.id,
+            affected_package_id: package.id,
+            package_channel_id: release_channel.id
+          },
+          attrs
+        ),
+        actor: poc
+      )
+    end
+
+    package = Ash.load!(package, [:channels, :version_events], authorize?: false)
+    assert {:ok, derivation} = Derivation.derive(package)
+
+    assert [%{"version" => "27.0", "lessThan" => "27.3.4.1"}] =
+             derivation["channels"][release_channel.id]["versions"]
+
+    assert derivation["channels"][ssh_channel.id]["versions"] == [
+             %{
+               "version" => "5.2",
+               "lessThan" => "5.2.3.4",
+               "status" => "affected",
+               "versionType" => "otp"
+             }
+           ]
   end
 
   @otp_root_commit "84adefa331c4159d432d22840663c38f155cd4c1"

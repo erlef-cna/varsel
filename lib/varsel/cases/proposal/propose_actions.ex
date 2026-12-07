@@ -474,7 +474,10 @@ defmodule Varsel.Cases.Proposal.ProposeActions do
       Proposes adding a version boundary event under an affected package
       (target_id). package_channel_id scopes the boundary to one channel of
       that package — a date boundary on a service channel, or a channel whose
-      versions genuinely differ from the repo derivation.
+      versions genuinely differ from the repo derivation. The channels derived
+      from that channel use the scoped boundary too: the repository channel
+      bounds the release channels, and the pkg:software-id/erlang.org/otp
+      channel bounds the pkg:otp application channels.
       """
 
       accept [:case_id, :target_id, :reasoning]
