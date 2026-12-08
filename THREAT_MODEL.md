@@ -292,8 +292,8 @@ resolve a provider handle to an account.
 
 One of the actors sits on a request boundary. `/api/hex/reports` takes
 reports from hex.pm. `/api/hex/erasures` takes hex.pm's notice that it erased
-an account it had named to us. An ES256 service token proves which system is
-calling, and the request then runs as that system:
+an account it had named to us. An ES256 or ES384 service token proves which
+system is calling, and the request then runs as that system:
 
 - The token's audience is the configured URL of the route it is posted to, so
   a token for one route is refused at the other.
