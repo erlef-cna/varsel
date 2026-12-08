@@ -127,10 +127,12 @@ config :varsel,
     plug: {Req.Test, Varsel.CVE.MitreCveApi}
   ],
   hex_intake: [
-    # Public half of a throwaway keypair; the private half lives in
-    # VarselWeb.HexServiceTokenFixture.
+    # Public halves of throwaway keypairs. The private half of `hexpm-test`
+    # lives in VarselWeb.HexServiceTokenFixture, that of `hexpm-test-p384` in
+    # Varsel.HexIntake.ServiceTokenTest. `hexpm-test-p521` is a curve the
+    # intake refuses.
     jwks:
-      ~s({"keys":[{"crv":"P-256","kid":"hexpm-test","kty":"EC","x":"4pRM_ZlHTfTHVvAIxDEBraNmq06ojzDzL2MIHUzkqLk","y":"5HMC6Ycg9OjJGFbFs46n8rCTxB6VyGWcsLR3bnNWEtU"}]})
+      ~s({"keys":[{"crv":"P-256","kid":"hexpm-test","kty":"EC","x":"4pRM_ZlHTfTHVvAIxDEBraNmq06ojzDzL2MIHUzkqLk","y":"5HMC6Ycg9OjJGFbFs46n8rCTxB6VyGWcsLR3bnNWEtU"},{"crv":"P-384","kid":"hexpm-test-p384","kty":"EC","x":"YvBDvfSOG_3E1030iEKZjAcZmh80OCnJa-QGVhr807hJv-91UydGtK4__5wg3DYY","y":"V6qVraAoTbfsmNbME_ei_MzMcxVW85Sw39ZP7_i5ON_ELTjsGNqFnWdxY1V5SEm4"},{"crv":"P-521","kid":"hexpm-test-p521","kty":"EC","x":"ARIkmoX_VCJ6jMVVo0mUYy1Bo2FWyYxESzGtOgPJqUaWDSOhkvNx-wAW4ZSsWIoaLA_BVyhpynwBQNfGHE_ISJfT","y":"AXRpOR8jPBZu_E5KGPl99WMsXzPtgerK2stf0fOWBG-gayTVtuyWoKIRsxvZHFXwW_ACVLAr8MDoItogbsp7eK5V"}]})
   ],
   oauth2_issuer_url: "http://localhost:4002",
   oauth2_resource_url: "http://localhost:4002",

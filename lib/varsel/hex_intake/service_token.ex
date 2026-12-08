@@ -28,8 +28,8 @@ defmodule Varsel.HexIntake.ServiceToken do
   @spec verify(String.t(), String.t()) :: {:ok, claims()} | {:error, atom()}
   def verify(token, audience) when is_binary(token) and is_binary(audience) do
     with {:ok, kid} <- kid(token),
-         {:ok, jwk} <- key(kid),
-         {:ok, claims} <- verify_signature(jwk, token),
+         {:ok, jwk, alg} <- key(kid),
+         {:ok, claims} <- verify_signature(jwk, alg, token),
          {:ok, claims} <- validate_claims(claims, audience) do
       consume(claims)
     end
@@ -46,7 +46,8 @@ defmodule Varsel.HexIntake.ServiceToken do
 
   defp key(kid) do
     case Map.fetch(keys(), kid) do
-      {:ok, jwk} -> {:ok, jwk}
+      {:ok, {jwk, alg}} when is_binary(alg) -> {:ok, jwk, alg}
+      {:ok, {_jwk, nil}} -> {:error, :unsupported_key}
       :error -> {:error, :unknown_key}
     end
   end
@@ -61,16 +62,20 @@ defmodule Varsel.HexIntake.ServiceToken do
 
     with jwks when is_binary(jwks) <- jwks,
          {:ok, %{"keys" => keys}} when is_list(keys) <- JSON.decode(jwks) do
-      Map.new(keys, fn key -> {key["kid"], JOSE.JWK.from_map(key)} end)
+      Map.new(keys, fn key -> {key["kid"], {JOSE.JWK.from_map(key), alg(key)}} end)
     else
       _other -> %{}
     end
   end
 
-  # ES256 only: the algorithm is fixed by the sender, and accepting whatever
-  # the token's own header asks for is how signature verification gets bypassed.
-  defp verify_signature(jwk, token) do
-    case JOSE.JWT.verify_strict(jwk, ["ES256"], token) do
+  # The pinned key's curve fixes the algorithm. Accepting whatever the token's
+  # own header asks for is how signature verification gets bypassed.
+  defp alg(%{"kty" => "EC", "crv" => "P-256"}), do: "ES256"
+  defp alg(%{"kty" => "EC", "crv" => "P-384"}), do: "ES384"
+  defp alg(_key), do: nil
+
+  defp verify_signature(jwk, alg, token) do
+    case JOSE.JWT.verify_strict(jwk, [alg], token) do
       {true, %JOSE.JWT{fields: claims}, _jws} -> {:ok, claims}
       _other -> {:error, :bad_signature}
     end
