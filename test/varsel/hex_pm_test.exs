@@ -25,7 +25,11 @@ defmodule Varsel.HexPmTest do
 
   setup do
     original = Application.get_env(:varsel, :hex_core)
-    Application.put_env(:varsel, :hex_core, %{http_adapter: {UrlSpy, %{test: self()}}})
+
+    Application.put_env(:varsel, :hex_core, %{
+      http_adapter: {UrlSpy, %{test: self()}},
+      repo_verify: false
+    })
 
     on_exit(fn ->
       Application.put_env(:varsel, :hex_core, original)

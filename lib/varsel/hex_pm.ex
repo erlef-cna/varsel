@@ -10,10 +10,10 @@ defmodule Varsel.HexPm do
   one host who a user is while asking another whether that user exists would
   answer about two different people. Users are looked up on that instance's
   API; packages are read from its signed registry, which is unauthenticated
-  and not rate limited. The registry host and signing key follow the
-  instance: hex.pm's are hex_core's defaults, staging's and a local hexpm
-  checkout's are known here, and any other instance is expected at
-  `<base_url>/repo` with its key supplied through the `:hex_core` config.
+  and not rate limited. The registry host and its keys follow the instance:
+  hex.pm's root keys are hex_core's defaults, staging's root keys and a local
+  hexpm checkout's RSA key are known here, and any other instance is expected
+  at `<base_url>/repo` with its keys supplied through the `:hex_core` config.
 
   Extra `hex_core` configuration (a stub HTTP adapter in tests) is merged in
   via `config :varsel, :hex_core, %{http_adapter: {MyAdapter, %{}}}`. The
@@ -22,6 +22,7 @@ defmodule Varsel.HexPm do
   tests) come from `config :varsel, :hex_api`.
   """
 
+  alias Varsel.HexPm.KeyLists
   alias Varsel.HexPm.ServiceToken
 
   @typedoc """
@@ -30,17 +31,30 @@ defmodule Varsel.HexPm do
   """
   @type contact :: %{username: String.t(), name: String.t(), email: String.t() | nil}
 
-  @staging_repo_public_key """
-  -----BEGIN PUBLIC KEY-----
-  MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA56Ac/wvs6VjHOC48BNFO
-  WPrxrogxKEvD3DeYWEbJaPvRLtlan9mw5fIjlA5zHsmwyWfItQmOWxayWD1rHPjP
-  FW7WHs7h3ceSI6g3sIgsUp5Tw1x1gedPm5n+pkPovfhLGADpi+WmkHLLIIAQUrmP
-  7mlRgnfkdizGuqTbG7qmRoGmAXqEiZMNBsm8TtfIsBPUjnZcHizwMdytSkwqfQsP
-  K0kbtVsGPpdRKdkf+uMfIG+mJPKrIc0YZdhfAiD2kwmzoij2K01l7TrI/U5g1Yb7
-  6O9nw0Y47KB6o9Hzwfkk/KUVPn0hrcGmkbAOKe03PxYTlyrockvEP9Hu6ncGvyby
-  FQIDAQAB
-  -----END PUBLIC KEY-----
-  """
+  # registry/staging/root-keys/ in hexpm/hexpm-ops.
+  @staging_repo_root_keys [
+    """
+    -----BEGIN PUBLIC KEY-----
+    MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAES5MCUHaCoFsIyMWNB0cUi7LdveZZRKQL
+    wkG33aI30gl1FkeDzTRkFobunKKGJLiSf/w56jR/eBxwLDLE7GsOyFVq2cQDD6L2
+    L/nGB3uPwQyL8HcQk446MDgul6tlq+Jp
+    -----END PUBLIC KEY-----
+    """,
+    """
+    -----BEGIN PUBLIC KEY-----
+    MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEN0abHqkAl2ovmmPfsVVKM5OlYzUQBxO5
+    KM2SsrWfxM4F5ryFsnURcS7bLw0xbb+tCgGmBi3kXtkrz46H+kvNZeLkezxx5e8X
+    bgYe7Uf4ti9CQtHsy505xVL/rEjIvBq0
+    -----END PUBLIC KEY-----
+    """,
+    """
+    -----BEGIN PUBLIC KEY-----
+    MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAErhhgiJZJWe4VCgIWTwBjrYlReCtf0Xi+
+    +CP1vWvi8iuQ6vbSPosJ7RVmq53sCbAtOV4QrgIyi1ufWHIj1sPz+eWV+oP60Ut5
+    0YqUU+gTXRnGqZKU6BPTKjso4KV2sOgp
+    -----END PUBLIC KEY-----
+    """
+  ]
 
   # hexpm's dev signing key (test/fixtures/private.pem in its repository).
   @dev_repo_public_key """
@@ -62,7 +76,7 @@ defmodule Varsel.HexPm do
   """
   @spec package_exists?(String.t()) :: {:ok, boolean()} | {:error, String.t()}
   def package_exists?(name) when is_binary(name) do
-    case :hex_repo.get_package(config(), name) do
+    case get_package(name) do
       {:ok, {200, _headers, _package}} -> {:ok, true}
       {:ok, {404, _headers, _body}} -> {:ok, false}
       {:ok, {status, _headers, _body}} -> {:error, "hex.pm returned #{status} for #{name}"}
@@ -78,7 +92,7 @@ defmodule Varsel.HexPm do
   """
   @spec package_versions(String.t()) :: {:ok, [String.t()]} | {:error, String.t()}
   def package_versions(name) when is_binary(name) do
-    case :hex_repo.get_package(config(), name) do
+    case get_package(name) do
       {:ok, {200, _headers, %{releases: releases}}} ->
         {:ok, Enum.map(releases, & &1.version)}
 
@@ -162,6 +176,32 @@ defmodule Varsel.HexPm do
                    ]
                  }}
 
+  defp get_package(name) do
+    config = config()
+
+    case config do
+      %{repo_verify: true, repo_root_keys: root_keys} when is_list(root_keys) ->
+        with {:ok, lists} <- KeyLists.fetch(config) do
+          get_package(config, lists, name)
+        end
+
+      _config ->
+        :hex_repo.get_package(config, name)
+    end
+  end
+
+  defp get_package(config, lists, name) do
+    case :hex_repo.get_package(Map.put(config, :repo_key_lists, lists), name) do
+      {:error, reason} when reason in [:untrusted_signature, :untrusted_freshness] ->
+        with {:ok, fresh} <- KeyLists.refresh(config, lists) do
+          :hex_repo.get_package(Map.put(config, :repo_key_lists, fresh), name)
+        end
+
+      result ->
+        result
+    end
+  end
+
   defp config do
     :hex_core.default_config()
     |> Map.put(:http_adapter, @http_adapter)
@@ -186,10 +226,15 @@ defmodule Varsel.HexPm do
   defp repo_config("https://hex.pm"), do: %{}
 
   defp repo_config("https://staging.hex.pm"),
-    do: %{repo_url: "https://repo.staging.hex.pm", repo_public_key: @staging_repo_public_key}
+    do: %{
+      repo_url: "https://repo.staging.hex.pm",
+      repo_root_keys: @staging_repo_root_keys,
+      repo_root_threshold: 2,
+      repo_min_key_list_version: 3
+    }
 
   defp repo_config("http://localhost:" <> _port = base_url),
-    do: %{repo_url: base_url <> "/repo", repo_public_key: @dev_repo_public_key}
+    do: %{repo_url: base_url <> "/repo", repo_public_key: @dev_repo_public_key, repo_root_keys: :undefined}
 
   defp repo_config(base_url), do: %{repo_url: base_url <> "/repo"}
 end
