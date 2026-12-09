@@ -35,6 +35,8 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.Push
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.StoreAdvisory
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.SyncComments
+  alias Varsel.GitHub.Installation
+  alias Varsel.GitHub.InstallationRepository
 
   @pullable Diff.pullable_fields()
   @pushable Diff.pushable_fields()
@@ -250,10 +252,16 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
       authorize_if expr(case.can_read(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
-    policy action([:link, :unlink, :pull, :push]) do
+    policy action([:link, :unlink, :pull]) do
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
       authorize_if expr(exists(case, can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role))))
+    end
+
+    policy action(:push) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless actor_present()
+      authorize_if expr(case.can_push_advisory(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     policy action(:add_collaborator) do
@@ -373,6 +381,28 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     calculate :diff, {:array, :map}, Varsel.Cases.GitHubAdvisoryLink.Calculations.Diff do
       description "The case against the advisory, field by field: `Varsel.Cases.GitHubAdvisory.Diff` rows."
       filterable? false
+    end
+
+    calculate :reached_by_user,
+              :boolean,
+              expr(
+                exists(
+                  Installation,
+                  account == type(parent(owner), :ci_string) and is_nil(suspended_at) and
+                    repository_selection == :all and
+                    exists(user_installations, user_id == ^arg(:user_id))
+                ) or
+                  exists(
+                    InstallationRepository,
+                    owner == type(parent(owner), :ci_string) and
+                      repo == type(parent(repo), :ci_string) and
+                      is_nil(installation.suspended_at) and
+                      exists(installation.user_installations, user_id == ^arg(:user_id))
+                  )
+              ) do
+      description "Whether the user's GitHub login reaches the EEF CNA app's installation on the advisory's repository."
+      public? true
+      argument :user_id, :uuid, allow_nil?: true
     end
   end
 

@@ -18,6 +18,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
   alias Varsel.Cases
   alias Varsel.Cases.GitHubAdvisoryLink
   alias Varsel.Fixtures
+  alias Varsel.Predisclosure
   alias Varsel.Test.GitHubApi
   alias Varsel.Test.GitHubApp
 
@@ -711,19 +712,76 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
       assert_received {:github, "PATCH", _path, ["Bearer gho_token"], _body}
     end
 
+    test "an assigned user without a role pushes as themselves", %{
+      poc: poc,
+      case: case_record,
+      link: link
+    } do
+      maintainer = Fixtures.register_user("push_maintainer")
+      GitHubApp.seed_user_installations(maintainer, [7])
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: maintainer.id}, actor: poc)
+      stub_update(hex_advisory())
+
+      assert Cases.can_push_github_advisory?(maintainer, link, [:title], %{}, validate?: true)
+      assert {:ok, _pushed} = Cases.push_github_advisory(link, [:title], actor: maintainer)
+      assert_received {:github, "PATCH", _path, ["Bearer gho_token"], _body}
+    end
+
+    test "an installation on all of the owner's repositories reaches each of them", %{poc: poc} do
+      url = "https://github.com/erlef-cna/varsel/security/advisories/GHSA-4f5x-wq2c-hr9m"
+
+      GitHubApi.stub_advisory(%{
+        hex_advisory()
+        | "html_url" => url,
+          "ghsa_id" => "GHSA-4f5x-wq2c-hr9m"
+      })
+
+      case_record = Fixtures.open_case(poc, %{title: "Header injection in varsel"})
+      link = link!(case_record, poc, url)
+
+      inside = Fixtures.register_user("push_inside")
+      outside = Fixtures.register_user("push_outside")
+      GitHubApp.seed_user_installations(inside, [1])
+      GitHubApp.seed_user_installations(outside, [7])
+
+      for user <- [inside, outside] do
+        Cases.assign_case_user!(%{case_id: case_record.id, user_id: user.id}, actor: poc)
+      end
+
+      assert Cases.can_push_github_advisory?(inside, link, [:title], %{}, validate?: true)
+      refute Cases.can_push_github_advisory?(outside, link, [:title], %{}, validate?: true)
+    end
+
     test "nobody else pushes, and is refused before GitHub is asked", %{
       poc: poc,
       case: case_record,
       link: link
     } do
-      collaborator = Fixtures.register_user("push_collaborator")
-      Cases.assign_case_user!(%{case_id: case_record.id, user_id: collaborator.id}, actor: poc)
       nobody = Fixtures.register_user("push_nobody")
       stranger = Fixtures.register_user("push_stranger", :supporter)
+
+      unreached = Fixtures.register_user("push_unreached")
+      elsewhere = Fixtures.register_user("push_elsewhere")
+      GitHubApp.seed_user_installations(elsewhere, [1])
+
+      for user <- [unreached, elsewhere] do
+        Cases.assign_case_user!(%{case_id: case_record.id, user_id: user.id}, actor: poc)
+      end
+
+      subscriber = Fixtures.register_user("push_subscriber")
+      list = Predisclosure.create_predisclosure_list!("Distributors", actor: poc)
+      Predisclosure.subscribe_to_predisclosure_list!(list.id, subscriber.id, actor: poc)
+      Cases.set_case_predisclosure_lists!(case_record, [list.id], actor: poc)
+
+      for user <- [nobody, stranger, subscriber], do: GitHubApp.seed_user_installations(user, [7])
       stub_github_unreachable()
 
-      for actor <- [nil, collaborator, nobody, stranger] do
+      for actor <- [nil, nobody, stranger, subscriber, unreached, elsewhere] do
         assert {:error, %Forbidden{}} = Cases.push_github_advisory(link, [:title], actor: actor)
+      end
+
+      for actor <- [nobody, stranger, subscriber, unreached, elsewhere] do
+        refute Cases.can_push_github_advisory?(actor, link, [:title], %{}, validate?: true)
       end
     end
   end
@@ -977,11 +1035,12 @@ defmodule Varsel.Cases.GitHubAdvisoryLinkTest do
       assert :ok = Cases.unlink_github_advisory(link, actor: supporter)
     end
 
-    test "an assigned collaborator without a role reads and refreshes, and nothing more", %{
-      poc: poc,
-      case: case_record,
-      collaborator: collaborator
-    } do
+    test "an assigned collaborator without a role reads and refreshes, and neither links nor unlinks",
+         %{
+           poc: poc,
+           case: case_record,
+           collaborator: collaborator
+         } do
       stub_github_unreachable()
       assert {:error, %Forbidden{}} = link(case_record, collaborator)
 
