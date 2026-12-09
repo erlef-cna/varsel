@@ -101,7 +101,7 @@
     in
     {
       devShells = eachSystem shellSystems (system: {
-        # The CI checks need only the toolchain and the linters. A plain shell
+        # CI needs only the toolchain, the linters and the deploy tools. A plain shell
         # evaluates purely, so the flake eval cache applies.
         ci =
           let pkgs = nixpkgs.legacyPackages.${system};
@@ -111,6 +111,7 @@
               (beam system).elixir
               (pkgs.callPackage ./nix/cvelint.nix { })
               (pkgs.callPackage ./nix/reuse.nix { })
+              pkgs.flyctl
               pkgs.skopeo
               pkgs.zizmor
             ];
