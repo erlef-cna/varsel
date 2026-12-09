@@ -107,8 +107,12 @@ protection sit at the platform edge, not in the app.
   four rights on that case only: read, propose, comment, and react to
   comments. Neither gives them a direct write, the resolution of a proposal,
   or a lifecycle action other than the withdrawal above. The write rule has
-  one exception: an assigned user may read the case's linked GitHub advisory
-  again, which writes the stored copy (`GitHubAdvisoryLink.refresh`).
+  two exceptions, both on the case's linked GitHub advisory and both written
+  to the stored copy. An assigned user may read the advisory again
+  (`GitHubAdvisoryLink.refresh`). An assigned user whose GitHub login
+  reaches the App's installation on the advisory's repository may also write
+  the case's fields onto it. The write carries their own token, so GitHub
+  decides whether they may (`GitHubAdvisoryLink.push`, §5).
 - **Supporter.** A CNA collaborator. A supporter opens cases. On a case they
   are assigned to, a supporter:
   - edits content,

@@ -1679,6 +1679,25 @@ defmodule Varsel.Cases.Case do
       argument :actor_role, :atom, allow_nil?: true
     end
 
+    calculate :can_push_advisory,
+              :boolean,
+              expr(
+                can_edit(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role)) or
+                  (is_nil(^arg(:actor_role)) and exists(assignments, user_id == ^arg(:actor_id)) and
+                     github_advisory_link.reached_by_user(user_id: ^arg(:actor_id)))
+              ) do
+      description """
+      Whether the user may write the case onto the linked GitHub advisory: a
+      POC, a supporter assigned to it, or a user without a role assigned to it
+      whose GitHub login reaches the EEF CNA app's installation on the
+      advisory's repository.
+      """
+
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+
     # The content freeze: case content may change while the case is triaged
     # and while it is in :draft or :review, or in :approved by a POC, so late
     # detail lands without a reopen. From :publishing on the record is MITRE's

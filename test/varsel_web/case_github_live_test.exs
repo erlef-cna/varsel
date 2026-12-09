@@ -302,11 +302,12 @@ defmodule VarselWeb.CaseGitHubLiveTest do
     refute has_element?(lv, "#github-advisory")
   end
 
-  test "an assigned collaborator without a role sees the advisory but no way to change it", %{
-    conn: conn,
-    poc: poc,
-    case: case_record
-  } do
+  test "an assigned collaborator without a role pushes to the advisory and changes nothing on the case",
+       %{
+         conn: conn,
+         poc: poc,
+         case: case_record
+       } do
     collaborator = Fixtures.register_user("advisory_live_collaborator")
     GitHubApp.seed_user_installations(collaborator, [@acme_lib])
     assign!(case_record, collaborator, poc)
@@ -318,6 +319,7 @@ defmodule VarselWeb.CaseGitHubLiveTest do
     assert has_element?(lv, "#link-advisory", "No advisory is linked to this case.")
 
     link!(case_record, poc)
+    stub_patch(Map.put(hex_advisory(), "summary", "Working title"))
 
     {:ok, lv, _html} = conn |> log_in(collaborator) |> live(~p"/cases/#{case_record.id}/github")
     render_async(lv)
@@ -326,7 +328,14 @@ defmodule VarselWeb.CaseGitHubLiveTest do
     assert has_element?(lv, "#github-advisory button", "Refresh")
     refute has_element?(lv, "#github-advisory button", "Unlink")
     assert has_element?(lv, "#diff-title", "differs")
-    refute has_element?(lv, "#advisory-diff button")
+    refute has_element?(lv, "#advisory-diff button", "Pull")
+
+    lv |> element("#diff-title button", "Push") |> render_click()
+    render_async(lv)
+
+    assert_received {:github, "PATCH", %{"summary" => "Working title"}}
+    assert has_element?(lv, "#flash-info", "Pushed to the advisory.")
+    assert has_element?(lv, "#diff-title", "same")
   end
 
   test "a POC without a GitHub identity acts as the App where it is installed", %{
