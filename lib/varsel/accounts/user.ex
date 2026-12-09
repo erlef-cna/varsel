@@ -107,6 +107,7 @@ defmodule Varsel.Accounts.User do
       enabled? true
       token_resource Varsel.Accounts.Token
       signing_secret Varsel.Secrets
+      token_lifetime {2, :days}
       store_all_tokens? true
       require_token_presence_for_authentication? true
     end
