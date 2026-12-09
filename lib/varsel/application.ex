@@ -28,6 +28,7 @@ defmodule Varsel.Application do
        )},
       {Phoenix.PubSub, name: Varsel.PubSub},
       {Varsel.Hammer, clean_period: to_timeout(minute: 10)},
+      Varsel.HexPm.KeyLists,
       Varsel.Cases.Derivation.GitRepo.Supervisor,
       # Start a worker by calling: Varsel.Worker.start_link(arg)
       # {Varsel.Worker, arg},
