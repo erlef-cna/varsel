@@ -1536,12 +1536,12 @@ defmodule Varsel.Cases.Case do
 
     has_many :weaknesses, Varsel.Cases.CaseWeakness do
       public? true
-      sort position: :asc
+      sort cwe_id: :asc
     end
 
     has_many :impacts, Varsel.Cases.CaseImpact do
       public? true
-      sort position: :asc
+      sort capec_id: :asc
     end
 
     has_many :metrics, CaseMetric do

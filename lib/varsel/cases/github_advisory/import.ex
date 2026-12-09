@@ -164,8 +164,7 @@ defmodule Varsel.Cases.GitHubAdvisory.Import do
     |> Enum.map(&numeric_id(&1, "CWE"))
     |> Enum.reject(&is_nil/1)
     |> Enum.uniq()
-    |> Enum.with_index()
-    |> Enum.map(fn {cwe_id, index} -> %{cwe_id: cwe_id, position: index} end)
+    |> Enum.map(&%{cwe_id: &1})
   end
 
   # Only `credits_detailed` carries a credit's acceptance state. A global

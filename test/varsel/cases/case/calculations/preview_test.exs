@@ -391,6 +391,23 @@ defmodule Varsel.Cases.Case.Calculations.PreviewTest do
     refute Map.has_key?(cvss, "exploitMaturity")
   end
 
+  test "orders weaknesses by CWE id and impacts by CAPEC id", %{poc: poc, case: case_record} do
+    Fixtures.seed_weakness(89, "SQL Injection")
+    Fixtures.seed_weakness(502, "Deserialization of Untrusted Data")
+    Fixtures.seed_attack_pattern(66, "SQL Injection")
+
+    Cases.add_case_weakness!(%{case_id: case_record.id, cwe_id: 502}, actor: poc)
+    Cases.add_case_weakness!(%{case_id: case_record.id, cwe_id: 89}, actor: poc)
+    Cases.add_case_impact!(%{case_id: case_record.id, capec_id: 66}, actor: poc)
+
+    cna = cna(render!(case_record, poc))
+
+    assert for(%{"descriptions" => [%{"cweId" => id}]} <- cna["problemTypes"], do: id) ==
+             ["CWE-89", "CWE-502", "CWE-613"]
+
+    assert for(%{"capecId" => id} <- cna["impacts"], do: id) == ["CAPEC-66", "CAPEC-593"]
+  end
+
   test "renders the GENERAL metric first, then the scenarios alphabetically", %{
     poc: poc,
     case: case_record

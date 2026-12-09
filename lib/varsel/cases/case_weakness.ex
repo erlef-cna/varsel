@@ -55,7 +55,7 @@ defmodule Varsel.Cases.CaseWeakness do
     create :add do
       description "Classifies the case with a CWE."
       primary? true
-      accept [:case_id, :cwe_id, :position]
+      accept [:case_id, :cwe_id]
     end
 
     destroy :remove do
@@ -67,7 +67,7 @@ defmodule Varsel.Cases.CaseWeakness do
 
     create :apply_proposal_insert do
       description "Internal: creates the row proposed by an accepted :insert proposal."
-      accept [:case_id, :cwe_id, :position]
+      accept [:case_id, :cwe_id]
 
       argument :proposal_id, :uuid, allow_nil?: false
     end
@@ -116,13 +116,6 @@ defmodule Varsel.Cases.CaseWeakness do
 
   attributes do
     uuid_primary_key :id
-
-    attribute :position, :integer do
-      description "Order within problemTypes[]."
-      allow_nil? false
-      default 0
-      public? true
-    end
 
     timestamps()
   end

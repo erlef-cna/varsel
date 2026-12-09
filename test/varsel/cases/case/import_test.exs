@@ -273,8 +273,8 @@ defmodule Varsel.Cases.Case.ImportTest do
           })
         )
 
-      assert [%{cwe_id: 200, position: 0}, %{cwe_id: 79, position: 1}] = children.weaknesses
-      assert [%{capec_id: 116, position: 0}, %{capec_id: 63, position: 1}] = children.impacts
+      assert [%{cwe_id: 200}, %{cwe_id: 79}] = children.weaknesses
+      assert [%{capec_id: 116}, %{capec_id: 63}] = children.impacts
     end
 
     test "keeps an authored impact description and drops the bare CAPEC label" do
@@ -295,8 +295,8 @@ defmodule Varsel.Cases.Case.ImportTest do
         )
 
       assert [
-               %{capec_id: 116, position: 0},
-               %{capec_id: 63, position: 1, description_md: "Runs script as the **victim**."}
+               %{capec_id: 116},
+               %{capec_id: 63, description_md: "Runs script as the **victim**."}
              ] = children.impacts
 
       refute Map.has_key?(hd(children.impacts), :description_md)
@@ -327,7 +327,7 @@ defmodule Varsel.Cases.Case.ImportTest do
           })
         )
 
-      assert [%{cwe_id: 200, position: 0}] = children.weaknesses
+      assert [%{cwe_id: 200}] = children.weaknesses
     end
 
     test "splits credits back into name and organization" do

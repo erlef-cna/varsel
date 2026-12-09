@@ -307,7 +307,7 @@ defmodule Varsel.Cases.Case.Calculations.Preview do
   defp put_problem_types(cna, weaknesses) do
     problem_types =
       weaknesses
-      |> Enum.sort_by(& &1.position)
+      |> Enum.sort_by(& &1.cwe_id)
       |> Enum.map(fn case_weakness ->
         cwe = "CWE-#{case_weakness.cwe_id}"
 
@@ -331,7 +331,7 @@ defmodule Varsel.Cases.Case.Calculations.Preview do
   defp put_impacts(cna, impacts) do
     rendered =
       impacts
-      |> Enum.sort_by(& &1.position)
+      |> Enum.sort_by(& &1.capec_id)
       |> Enum.map(fn case_impact ->
         capec = "CAPEC-#{case_impact.capec_id}"
 
