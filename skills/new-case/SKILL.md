@@ -718,7 +718,9 @@ Credit roles are the CVE schema's, by their definitions: `finder` identified the
 `remediation_reviewer` reviewed it, `remediation_verifier` tested it, plus `tool`, `sponsor`, and
 `other`. Analyst and coordinator are distinct roles; never fold one into the other. Assign every
 role that applies per person: a GHSA carries at most one role per credit, the CVE record has no
-such limit, and several roles per person is the common case. Do not skip `pending` credits.
+such limit, and several roles per person is the common case. Do not skip `pending` credits. Do not
+propose a credit that a Point of Contact excluded on the case under Security Policy section 3.4
+(irresponsible disclosure), also when the advisory carries it.
 
 Propose **one credit per person** with every role in `credit_types`, for example
 `["finder", "remediation_developer"]`. Never propose a second credit for a person to add a role.
