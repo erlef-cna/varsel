@@ -476,8 +476,10 @@ defmodule Varsel.Cases.Case do
       case takes the advisory's title and is linked to it. Nothing else of the
       advisory is written to the case. Only a repository advisory is taken.
 
-      The advisory is read with the caller's own GitHub token, so the EEF CNA
-      app must be installed on the repository and reach the caller's login.
+      The advisory is read with the credential `Varsel.GitHub.Credentials`
+      gives the caller on the repository, so the EEF CNA app must be
+      installed there. A caller without a POC role reads with their own
+      token, so the app must also reach their login.
       Reporters without a role are rate limited to 25 submissions per day,
       counted together with `:submit_report`.
       """

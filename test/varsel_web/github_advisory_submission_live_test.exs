@@ -80,6 +80,38 @@ defmodule VarselWeb.GitHubAdvisorySubmissionLiveTest do
     assert case_record.state == :submitted
   end
 
+  test "a POC the app does not reach submits the advisory as the app", %{conn: conn} do
+    poc = Fixtures.register_user("advisory_live_outside_poc", :poc)
+    test_pid = self()
+
+    GitHubApi.stub(fn conn ->
+      send(test_pid, {:github, Plug.Conn.get_req_header(conn, "authorization")})
+
+      case conn.path_info do
+        ["users", login] ->
+          Req.Test.json(conn, %{"login" => login, "name" => nil, "email" => nil})
+
+        _advisory ->
+          Req.Test.json(conn, hex_advisory())
+      end
+    end)
+
+    {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/report/advisory")
+
+    submit_url(lv)
+
+    {path, _flash} = assert_redirect(lv)
+    assert_received {:github, ["Bearer ghs_acme_lib"]}
+
+    [case_record] =
+      Varsel.Cases.list_cases!(
+        actor: poc,
+        query: [filter: [title: "Header injection in acme_lib"]]
+      )
+
+    assert path == ~p"/cases/#{case_record.id}"
+  end
+
   test "a login the app does not reach is asked whether they may install it", %{conn: conn} do
     stranger = Fixtures.register_user("advisory_live_stranger")
     stub_github_unreachable()
