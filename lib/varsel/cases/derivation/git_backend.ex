@@ -5,7 +5,8 @@
 defmodule Varsel.Cases.Derivation.GitBackend do
   @moduledoc """
   The questions derivation asks a git repository: which release tags contain
-  a given commit, and which of the other boundary commits do.
+  a given commit, which of the other boundary commits do, and when a commit
+  was made.
 
   The default implementation is `Varsel.Cases.Derivation.GitRepo` (pure-Elixir
   git via `exgit`); tests configure a stub via
@@ -41,6 +42,14 @@ defmodule Varsel.Cases.Derivation.GitBackend do
   @callback all_tags(repo_url :: String.t()) :: {:ok, [String.t()]} | {:error, term()}
 
   @doc """
+  When `sha` was committed: its committer timestamp, in UTC.
+  `{:error, :commit_not_found}` when the commit does not exist in the
+  repository.
+  """
+  @callback commit_date(repo_url :: String.t(), sha :: String.t()) ::
+              {:ok, DateTime.t()} | {:error, term()}
+
+  @doc """
   Brings any cached state for `repo_url` up to date with the remote, so
   refs and commits pushed since the last scan become visible without
   waiting for expiry. A backend without cached state does nothing.
@@ -59,6 +68,9 @@ defmodule Varsel.Cases.Derivation.GitBackend do
 
   @spec all_tags(String.t()) :: {:ok, [String.t()]} | {:error, term()}
   def all_tags(repo_url), do: impl().all_tags(repo_url)
+
+  @spec commit_date(String.t(), String.t()) :: {:ok, DateTime.t()} | {:error, term()}
+  def commit_date(repo_url, sha), do: impl().commit_date(repo_url, sha)
 
   @spec refresh(String.t()) :: :ok
   def refresh(repo_url), do: impl().refresh(repo_url)

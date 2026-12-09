@@ -768,10 +768,16 @@ that entry is still this package — same vendor/product/CPE/program files — b
 git-versioned repository entry. Do not model the deployment as a separate product to get the
 second entry.
 
-A service channel is versioned by date, through version events scoped to it: after the package
-(and so the channel) is accepted, `propose_version_event` with `package_channel_id` set to the
-service channel, `version` set to the date, and no commit SHA. The inline events below cannot
-carry the scope, since the channel has no id until the package proposal is accepted.
+A service channel is versioned by date. On a package with a `repo_url`, the dates come from the
+repository channel's boundary commits: affected from each introducing commit's committer date
+(UTC) until the date of the earliest fix that closes it. A commit date is when the change was
+committed, not when it was deployed. Check the dates against the deployment.
+
+When they differ, or the package has no repository, scope version events to the service channel:
+after the package (and so the channel) is accepted, `propose_version_event` with
+`package_channel_id` set to the service channel, `version` set to the date, and no commit SHA.
+The inline events below cannot carry the scope, since the channel has no id until the package
+proposal is accepted.
 
 **Do not add the repository channel.** It is derived from the package's `repo_url` when the
 package is created (`pkg:github/...`, or `pkg:generic` for a forge with no purl type of its own).

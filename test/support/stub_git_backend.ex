@@ -30,6 +30,13 @@ defmodule Varsel.Test.StubGitBackend do
   `{:error, :commit_not_found}`, which derivation reads as a commit it cannot
   place.
 
+  Commit dates are declared with `stub_commit_dates/1`; an undeclared commit
+  answers `commit_date/2` with `{:error, :commit_not_found}`:
+
+      StubGitBackend.stub_commit_dates(%{
+        {"https://github.com/acme/pkg", "aaaa..."} => ~U[2026-03-01 12:00:00Z]
+      })
+
   A repository declared with `stub_unreachable/1` fails every call with the
   reason given, standing in for one that was deleted or taken private:
 
@@ -58,6 +65,7 @@ defmodule Varsel.Test.StubGitBackend do
   @unreachable_key {__MODULE__, :unreachable}
   @commits_key {__MODULE__, :commits}
   @universe_key {__MODULE__, :universe}
+  @dates_key {__MODULE__, :dates}
   @refreshed_key {__MODULE__, :refreshed}
 
   @doc "Declares, per `{repo, sha}`, the tags whose commit contains that sha."
@@ -71,6 +79,10 @@ defmodule Varsel.Test.StubGitBackend do
   @doc "Extra tags to include in `all_tags/1` for a repo (unaffected-everywhere tags)."
   @spec stub_all_tags(%{String.t() => [String.t()]}) :: :ok
   def stub_all_tags(universe), do: put(@universe_key, universe)
+
+  @doc "Declares, per `{repo, sha}`, when that commit was committed."
+  @spec stub_commit_dates(%{{String.t(), String.t()} => DateTime.t()}) :: :ok
+  def stub_commit_dates(dates), do: put(@dates_key, dates)
 
   @doc "Declares, per repo, the failure every call against it answers with."
   @spec stub_unreachable(%{String.t() => term()}) :: :ok
@@ -91,6 +103,16 @@ defmodule Varsel.Test.StubGitBackend do
     with :reachable <- reachability(repo_url) do
       case Map.fetch(get(@commits_key), {repo_url, sha}) do
         {:ok, containing} -> {:ok, Enum.filter(candidates, &(&1 == sha or &1 in containing))}
+        :error -> {:error, :commit_not_found}
+      end
+    end
+  end
+
+  @impl GitBackend
+  def commit_date(repo_url, sha) do
+    with :reachable <- reachability(repo_url) do
+      case Map.fetch(get(@dates_key), {repo_url, sha}) do
+        {:ok, date} -> {:ok, date}
         :error -> {:error, :commit_not_found}
       end
     end
