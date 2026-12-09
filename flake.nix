@@ -71,6 +71,25 @@
     in
     {
       devShells = eachSystem shellSystems (system: {
+        # The CI checks need only the toolchain and the linters. A plain shell
+        # evaluates purely, so the flake eval cache applies.
+        ci =
+          let pkgs = nixpkgs.legacyPackages.${system};
+          in pkgs.mkShellNoCC {
+            packages = [
+              (beam system).erlang
+              (beam system).elixir
+              (pkgs.callPackage ./nix/cvelint.nix { })
+              (pkgs.callPackage ./nix/reuse.nix { })
+              pkgs.skopeo
+              pkgs.zizmor
+            ];
+            shellHook = ''
+              mix local.hex --force --if-missing
+              mix local.rebar --force --if-missing
+            '';
+          };
+
         default = devenv.lib.mkShell {
           inherit inputs;
           pkgs = nixpkgs.legacyPackages.${system};
