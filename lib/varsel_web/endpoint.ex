@@ -13,7 +13,10 @@ defmodule VarselWeb.Endpoint do
     store: :cookie,
     key: "_varsel_key",
     signing_salt: "LcLokhIW",
-    same_site: "Lax"
+    same_site: "Lax",
+    # The cookie holds the sign-in token, so it lives as long as the
+    # `token_lifetime` on `Varsel.Accounts.User`.
+    max_age: 2 * 24 * 60 * 60
   ]
 
   socket "/live", Phoenix.LiveView.Socket,
