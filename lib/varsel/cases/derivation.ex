@@ -63,7 +63,12 @@ defmodule Varsel.Cases.Derivation do
 
   # `OtpApplication` precedes `RepoTags`, which would otherwise claim the OTP
   # application channels as plain OTP release channels.
-  @resolvers [Resolver.GitCommits, Resolver.OtpApplication, Resolver.RepoTags]
+  @resolvers [
+    Resolver.GitCommits,
+    Resolver.ServiceDates,
+    Resolver.OtpApplication,
+    Resolver.RepoTags
+  ]
 
   @doc """
   Derives version data for an affected package. The package must have

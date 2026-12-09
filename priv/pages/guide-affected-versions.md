@@ -94,5 +94,7 @@ wrong. Investigate before trusting either side.
   incomplete. Enter explicit version boundaries instead of commits.
 - **Prereleases** count as releases unless the project opts out, as OTP
   does.
-- **A hosted service** has no versions; its channel carries date boundaries
-  directly, and those are published verbatim.
+- **A hosted service** has no versions. When it is deployed from the
+  package's repository, its channel is dated by the boundary commits. Date
+  boundaries entered on the channel replace those dates and are published
+  verbatim.

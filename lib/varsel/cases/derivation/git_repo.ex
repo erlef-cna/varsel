@@ -43,6 +43,9 @@ defmodule Varsel.Cases.Derivation.GitRepo do
   def all_tags(repo_url), do: call(repo_url, :all_tags)
 
   @impl GitBackend
+  def commit_date(repo_url, sha), do: call(repo_url, {:commit_date, sha})
+
+  @impl GitBackend
   def refresh(repo_url) do
     case Registry.lookup(@registry, repo_url) do
       [{pid, _value}] -> refresh_server(pid)

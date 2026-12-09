@@ -156,6 +156,19 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
   end
 
   @impl GenServer
+  def handle_call({:commit_date, sha}, _from, state) do
+    {answer, state} = compute(state, sha, &committed_at/2)
+
+    answer =
+      case answer do
+        {:ok, :error} -> {:error, :commit_not_found}
+        answer -> answer
+      end
+
+    {:reply, answer, state, remaining(state)}
+  end
+
+  @impl GenServer
   def handle_call(:all_tags, _from, state) do
     {:reply, {:ok, Enum.map(state.graph.tags, &elem(&1, 0))}, state, remaining(state)}
   end
@@ -301,6 +314,17 @@ defmodule Varsel.Cases.Derivation.GitRepo.Server do
   end
 
   defp commit?(store, sha), do: match?({:ok, _}, peel(store, sha))
+
+  # The committer line ends in `<unix seconds> <+hhmm offset>`.
+  defp committed_at(graph, target) do
+    with {:ok, commit_sha} <- peel(graph.store, target),
+         {:ok, %Commit{} = commit} <- ObjectStore.get(graph.store, commit_sha),
+         [_, seconds] <- Regex.run(~r/ (\d+) [+-]\d{4}\z/, Commit.committer(commit)) do
+      DateTime.from_unix!(String.to_integer(seconds))
+    else
+      _unreadable -> :error
+    end
+  end
 
   # Tag refs may point at annotated tag objects; peel to the commit.
   defp peel(store, sha) do

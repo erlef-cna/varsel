@@ -112,6 +112,17 @@ defmodule Varsel.Cases.Derivation.GitRepoTest do
     assert {:error, :commit_not_found} = GitRepo.tags_containing(url, String.duplicate("f", 40))
   end
 
+  test "commit_date/2 reads the committer timestamp, untagged commits included", %{
+    url: url,
+    c4: c4
+  } do
+    assert GitRepo.commit_date(url, c4) == {:ok, ~U[2023-11-14 22:13:20Z]}
+  end
+
+  test "commit_date/2 of an unknown commit reports commit_not_found", %{url: url} do
+    assert GitRepo.commit_date(url, String.duplicate("f", 40)) == {:error, :commit_not_found}
+  end
+
   test "commits_containing/3 keeps the candidates descending from the commit", %{
     url: url,
     c2: c2,
