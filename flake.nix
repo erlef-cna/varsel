@@ -45,6 +45,36 @@
       # beamMinimal builds OTP without wx (observer/debugger GUIs and the GTK
       # stack behind them) and without systemd, which is what made epmd link
       # libsystemd.
+      #
+      # To use a release before it reaches devenv-nixpkgs/rolling, add `set`
+      # below to the `let` and replace the two attributes with the last two
+      # lines. Keep only the block for the release you need. Enter the shell once with `lib.fakeHash`, then paste the hash
+      # that Nix reports. No binary cache has these builds, so OTP compiles
+      # locally and in CI. Remove the override after `nix flake update
+      # nixpkgs` brings in the release.
+      #
+      #   set = pkgs.beamMinimal29Packages.overrideScope (final: prev: {
+      #     erlang = prev.erlang.overrideAttrs rec {
+      #       version = "29.1.3";
+      #       src = pkgs.fetchFromGitHub {
+      #         owner = "erlang";
+      #         repo = "otp";
+      #         tag = "OTP-${version}";
+      #         hash = lib.fakeHash;
+      #       };
+      #     };
+      #     elixir_1_20 = prev.elixir_1_20.overrideAttrs rec {
+      #       version = "1.20.6";
+      #       src = pkgs.fetchFromGitHub {
+      #         owner = "elixir-lang";
+      #         repo = "elixir";
+      #         rev = "v${version}";
+      #         hash = lib.fakeHash;
+      #       };
+      #     };
+      #   });
+      #   erlang = set.erlang;
+      #   elixir = set.elixir_1_20;
       beam = system:
         let pkgs = nixpkgs.legacyPackages.${system};
         in {
