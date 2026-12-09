@@ -77,9 +77,9 @@ defmodule Varsel.Cases.Proposable do
 
   @credit_fields [:name, :organization, :credit_types, :handles]
 
-  @weakness_fields [:cwe_id, :position]
+  @weakness_fields [:cwe_id]
 
-  @impact_fields [:capec_id, :description_md, :position]
+  @impact_fields [:capec_id, :description_md]
 
   @metric_fields [:scenario, :cvss_v4]
 

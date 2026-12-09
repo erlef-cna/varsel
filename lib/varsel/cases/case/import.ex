@@ -75,7 +75,7 @@ defmodule Varsel.Cases.Case.Import do
   @doc """
   The child rows to create alongside the case, as
   `%{metrics: [...], weaknesses: [...], impacts: [...], references: [...], credits: [...]}`
-  — each a list of param maps in `position` order, without `case_id`.
+  — each a list of param maps without `case_id`.
   """
   @spec child_params(map() | nil) :: %{
           metrics: [map()],
@@ -191,8 +191,7 @@ defmodule Varsel.Cases.Case.Import do
 
     for_result
     |> Enum.uniq()
-    |> Enum.with_index()
-    |> Enum.map(fn {cwe_id, index} -> %{cwe_id: cwe_id, position: index} end)
+    |> Enum.map(&%{cwe_id: &1})
   end
 
   defp impacts(cna) do
@@ -204,9 +203,8 @@ defmodule Varsel.Cases.Case.Import do
 
     for_result
     |> Enum.uniq_by(&elem(&1, 0))
-    |> Enum.with_index()
-    |> Enum.map(fn {{capec_id, description}, index} ->
-      put_present(%{capec_id: capec_id, position: index}, :description_md, description)
+    |> Enum.map(fn {capec_id, description} ->
+      put_present(%{capec_id: capec_id}, :description_md, description)
     end)
   end
 

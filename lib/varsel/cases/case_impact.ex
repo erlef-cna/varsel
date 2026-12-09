@@ -138,13 +138,6 @@ defmodule Varsel.Cases.CaseImpact do
   attributes do
     uuid_primary_key :id
 
-    attribute :position, :integer do
-      description "Order within impacts[]."
-      allow_nil? false
-      default 0
-      public? true
-    end
-
     attribute :description_md, :string do
       description """
       Markdown description of the impact scenario: what an attacker gains and

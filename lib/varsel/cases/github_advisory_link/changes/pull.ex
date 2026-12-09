@@ -88,7 +88,6 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.Pull do
       children.weaknesses
       |> Enum.reject(&MapSet.member?(present, &1.cwe_id))
       |> Apply.known_weaknesses()
-      |> after_existing(kept)
       |> Apply.each(&Apply.add_weakness(&1, case_record.id, opts))
     end
   end
@@ -133,12 +132,4 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.Pull do
 
   defp ok({:ok, _metric}), do: :ok
   defp ok({:error, error}), do: {:error, error}
-
-  defp after_existing(rows, existing) do
-    first = existing |> Enum.map(&(&1.position + 1)) |> Enum.max(fn -> 0 end)
-
-    rows
-    |> Enum.with_index(first)
-    |> Enum.map(fn {row, position} -> %{row | position: position} end)
-  end
 end

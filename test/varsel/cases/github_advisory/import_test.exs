@@ -88,7 +88,7 @@ defmodule Varsel.Cases.GitHubAdvisory.ImportTest do
 
   describe "child_params/1 weaknesses" do
     test "reads the CWE ids once each, in order" do
-      assert Import.child_params(hex_advisory()).weaknesses == [%{cwe_id: 113, position: 0}]
+      assert Import.child_params(hex_advisory()).weaknesses == [%{cwe_id: 113}]
     end
 
     test "falls back to the cwes objects of a global entry" do
@@ -96,7 +96,7 @@ defmodule Varsel.Cases.GitHubAdvisory.ImportTest do
         "cwes" => [%{"cwe_id" => "CWE-79", "name" => "XSS"}, %{"cwe_id" => "not-a-cwe"}]
       }
 
-      assert Import.child_params(advisory).weaknesses == [%{cwe_id: 79, position: 0}]
+      assert Import.child_params(advisory).weaknesses == [%{cwe_id: 79}]
     end
   end
 
