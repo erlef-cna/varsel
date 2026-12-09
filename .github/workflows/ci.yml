@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +41,7 @@ jobs:
       security-events: write
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     services:
       postgres:
         image: postgres:17
@@ -115,7 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,7 +143,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,7 +160,7 @@ jobs:
       security-events: write
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,7 +185,7 @@ jobs:
       contents: write
     defaults:
       run:
-        shell: nix develop --no-pure-eval -c bash -e {0}
+        shell: nix develop .#ci -c bash -e {0}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
