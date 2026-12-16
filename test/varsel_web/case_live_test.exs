@@ -2826,6 +2826,50 @@ defmodule VarselWeb.CaseLiveTest do
       assert render(lv) =~ "Han Dled"
     end
 
+    test "editing a credit keeps typed and cleared usernames across validation", %{
+      conn: conn,
+      poc: poc
+    } do
+      member = Fixtures.register_user("stored_member")
+      case_record = Fixtures.open_case(poc)
+
+      credit =
+        Cases.add_case_credit!(
+          %{case_id: case_record.id, user_id: member.id, credit_types: [:finder]},
+          actor: poc
+        )
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}/edit")
+
+      lv
+      |> element(~s{button[phx-click=edit_child][phx-value-type=credit][phx-value-id="#{credit.id}"]})
+      |> render_click()
+
+      github_input = ~s{#child-form input[name="child[github_username]"]}
+      assert has_element?(lv, ~s{#{github_input}[value="stored_member"]})
+
+      lv
+      |> form("#child-form", %{"child" => %{"github_username" => "typed_member"}})
+      |> render_change()
+
+      assert has_element?(lv, ~s{#{github_input}[value="typed_member"]})
+
+      lv
+      |> form("#child-form", %{"child" => %{"github_username" => ""}})
+      |> render_change()
+
+      assert has_element?(lv, github_input)
+      refute has_element?(lv, ~s{#{github_input}[value]:not([value=""])})
+
+      # Changing another field submits the username as it is rendered.
+      lv
+      |> form("#child-form", %{"child" => %{"name" => "Renamed"}})
+      |> render_change()
+
+      assert has_element?(lv, github_input)
+      refute has_element?(lv, ~s{#{github_input}[value]:not([value=""])})
+    end
+
     test "the rail shows the newest comments and links to the tab that holds them", %{
       conn: conn,
       poc: poc
