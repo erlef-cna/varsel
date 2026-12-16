@@ -111,7 +111,7 @@
               (beam system).elixir
               (pkgs.callPackage ./nix/cvelint.nix { })
               (pkgs.callPackage ./nix/reuse.nix { })
-              pkgs.flyctl
+              (pkgs.callPackage ./nix/flyctl.nix { })
               pkgs.skopeo
               pkgs.zizmor
             ];

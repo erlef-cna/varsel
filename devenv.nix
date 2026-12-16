@@ -13,7 +13,7 @@ in
 {
   packages = with pkgs; [
     cvelint
-    flyctl
+    (pkgs.callPackage ./nix/flyctl.nix { })
     oxipng
     skopeo
   ];
