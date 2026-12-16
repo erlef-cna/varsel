@@ -153,6 +153,18 @@ us assess and address the issue promptly:
 If the disputing party is unsatisfied with our final decision, they may
 escalate the matter to our Root CNA, initiating a new dispute cycle.
 
+### 5.3. Reconsideration of Decisions
+
+Once a dispute has been adjudicated, we may decline further correspondence that
+does not provide material new information.
+
+Where a disagreement over the validity of a vulnerability cannot be resolved,
+we may assign and publish a CVE Record with the disputed tag, in accordance
+with the CVE Program's dispute policy.
+
+This does not affect the disputing party's right to escalate the matter to our
+Root CNA.
+
 ## 6. References to Root CNA Policies
 
 We adhere to the following policies and guidelines:
@@ -209,8 +221,31 @@ including ecosystem-specific considerations for internal modules, see our
   published.
 - **Confidentiality:** We will not disclose communications with maintainers to
   reporters, except to facilitate direct contact if both parties agree.
-- **Credit:** We will ask reporters if they wish to be credited, provided they
-  are the first to report the vulnerability and section 3.4 does not exclude
-  the credit.
+- **Credit:** We will ask reporters who qualify for attribution if they wish
+  to be credited.
 
-*This policy is effective as of 2025-05-13, last updated 2026-12-09, and is subject to change.*
+### Attribution
+
+We recognize individuals and organizations that make substantive contributions
+to the discovery, analysis, remediation, or coordinated disclosure of
+vulnerabilities.
+
+Attribution is subject to the CNA's discretion and must accurately reflect the
+nature of the contribution. Requesting a CVE ID does not, by itself, constitute
+a contribution warranting attribution.
+
+For previously identified or remediated issues, we may provide attribution
+where the reporter demonstrates previously unknown security implications or
+otherwise provides a substantive contribution to the assessment of the
+vulnerability.
+
+We reserve the right to withhold attribution in cases of abuse, harassment,
+deliberate misrepresentation, or material violations of our security policy.
+Section 3.4 names one such violation.
+
+Attribution decisions are independent of vulnerability determination, CVE
+assignment, and severity assessment. Disagreement with a CNA decision or
+participation in the dispute resolution process does not, in itself, affect
+eligibility for attribution.
+
+*This policy is effective as of 2025-05-13, last updated 2026-12-16, and is subject to change.*
