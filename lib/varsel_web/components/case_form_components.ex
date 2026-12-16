@@ -573,11 +573,11 @@ defmodule VarselWeb.CaseFormComponents do
 
   # The typed value once the form has been validated, the stored handle before.
   defp handle_username(form, strategy) do
-    key = "#{strategy}_username"
-
     case form.params do
-      %{^key => value} ->
-        value
+      %{"handles" => %{} = handles} ->
+        Enum.find_value(handles, fn {_index, handle} ->
+          handle["strategy"] == to_string(strategy) && handle["username"]
+        end)
 
       _untouched ->
         (form.data || %{})
