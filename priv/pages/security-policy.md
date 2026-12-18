@@ -65,12 +65,55 @@ vulnerabilities through the contact methods outlined on our
   timeframes and the maintainers respond within **14 days** of our initial
   communication.
 
+#### 3.2.4. Vulnerabilities Disclosed Outside the Coordinated Process
+
+- **Definition:** Non-public vulnerabilities whose details are known to a party
+  that has no part in the research, the fix, or the coordinated disclosure of
+  the vulnerability. An intermediary without the authorization that section
+  3.4 requires is such a party.
+- **Action:** We determine the embargo period based on the risk of further
+  disclosure, the severity of the vulnerability, and the time required to
+  develop and release a fix. That period can be shorter than the coordination
+  timeframes in this document.
+
 ### 3.3. Maintainer Coordination
 
 - **Embargo Period:** We aim to publish vulnerabilities as soon as possible. The
   maximum embargo period is **3 months**.
 - **No Reply Scenario:** If maintainers do not respond within the specified
   timeframes, we will publish the CVE unilaterally.
+
+### 3.4. Reports Through Intermediaries
+
+An intermediary is a party that collects vulnerability reports for a project
+that it does not maintain. Clearing houses, bug bounty platforms, and
+vulnerability brokers are intermediaries.
+
+- **Prior Authorization:** An intermediary needs the authorization of the
+  affected project, or of the EEF CNA on behalf of the project, before it
+  accepts a report for that project. The authorization defines the obligations
+  of the intermediary for confidentiality, for the handling of vulnerability
+  information, and for the coordination of disclosure. Use our
+  [Contact Page](/contact) to request authorization from the EEF CNA.
+- **Bug Bounties:** The EEF CNA operates no bug bounty program and has
+  authorized no other party to operate one. A project that operates a bug
+  bounty program says so in its security policy.
+- **Vulnerability Coordinators:** A report made in confidence to a CERT or a
+  CSIRT, so that it coordinates the fix and the disclosure, is not
+  irresponsible disclosure.
+- **Irresponsible Disclosure:** A report of a non-public vulnerability to an
+  intermediary that has no such authorization is irresponsible disclosure. This
+  applies also when the intermediary sends the report to the project or to us.
+- **Consequences:** We exclude the reporter and the intermediary from the
+  further coordination of the disclosure, and we do not credit them in
+  advisories or CVE records. A later direct report does not restore the credit.
+  We can still ask them for information that we need to assess and fix the
+  vulnerability. Irresponsible disclosure does not affect whether we assign a
+  CVE. We determine the embargo period as described in section 3.2.4.
+- **Direct Report:** If you sent a report to such an intermediary, also report
+  the vulnerability to the affected project or to us. Tell us who received the
+  details. We accept the report, because the users of the affected software
+  need the fix.
 
 ## 4. Report Format
 
@@ -109,6 +152,18 @@ us assess and address the issue promptly:
 
 If the disputing party is unsatisfied with our final decision, they may
 escalate the matter to our Root CNA, initiating a new dispute cycle.
+
+### 5.3. Reconsideration of Decisions
+
+Once a dispute has been adjudicated, we may decline further correspondence that
+does not provide material new information.
+
+Where a disagreement over the validity of a vulnerability cannot be resolved,
+we may assign and publish a CVE Record with the disputed tag, in accordance
+with the CVE Program's dispute policy.
+
+This does not affect the disputing party's right to escalate the matter to our
+Root CNA.
 
 ## 6. References to Root CNA Policies
 
@@ -166,7 +221,31 @@ including ecosystem-specific considerations for internal modules, see our
   published.
 - **Confidentiality:** We will not disclose communications with maintainers to
   reporters, except to facilitate direct contact if both parties agree.
-- **Credit:** We will ask reporters if they wish to be credited, provided they
-  are the first to report the vulnerability.
+- **Credit:** We will ask reporters who qualify for attribution if they wish
+  to be credited.
 
-*This policy is effective as of 2025-05-13, last updated 2026-03-23, and is subject to change.*
+### Attribution
+
+We recognize individuals and organizations that make substantive contributions
+to the discovery, analysis, remediation, or coordinated disclosure of
+vulnerabilities.
+
+Attribution is subject to the CNA's discretion and must accurately reflect the
+nature of the contribution. Requesting a CVE ID does not, by itself, constitute
+a contribution warranting attribution.
+
+For previously identified or remediated issues, we may provide attribution
+where the reporter demonstrates previously unknown security implications or
+otherwise provides a substantive contribution to the assessment of the
+vulnerability.
+
+We reserve the right to withhold attribution in cases of abuse, harassment,
+deliberate misrepresentation, or material violations of our security policy.
+Section 3.4 names one such violation.
+
+Attribution decisions are independent of vulnerability determination, CVE
+assignment, and severity assessment. Disagreement with a CNA decision or
+participation in the dispute resolution process does not, in itself, affect
+eligibility for attribution.
+
+*This policy is effective as of 2025-05-13, last updated 2026-12-16, and is subject to change.*

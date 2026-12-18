@@ -117,6 +117,10 @@ limit, and several roles per person is the common case.
 
 A case credits each person once, with all of their roles checked.
 
+A credit that a Point of Contact excluded under
+[Security Policy](/security-policy) section 3.4 stays off the case, also when
+the advisory carries it.
+
 Two more rules:
 
 - `name` holds the full real name with its correct diacritics, nothing else.

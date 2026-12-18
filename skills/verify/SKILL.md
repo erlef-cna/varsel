@@ -124,7 +124,7 @@ gh api /repos/<owner>/<repo>/security-advisories/<ghsa-id>
 
 - [ ] **Stale TODOs.** Every `TODO` in the record is still a `TODO` in the advisory's `patched_versions` (the `affected` rows' `theirs.patched`). If the advisory now has a real fix version, propose the fix commit and re-derive.
 - [ ] **Version ranges match.** Each derived affected range matches the advisory's `vulnerable_version_range`: every `affected` row is `same`. A `differs` row means a wrong boundary SHA on the case. Investigate before trusting either side. An OTP package fixed on several maintenance lines states one span open from the introducing release with a fix per line, rather than one range per line; check each fix against the advisory, not the span.
-- [ ] **Credits coverage.** Every advisory credit appears, carrying every role that applies: the `credits` row is `same`. A GHSA holds one role per person, the CVE record may hold several. Do not skip `pending` credits.
+- [ ] **Credits coverage.** Every advisory credit appears, carrying every role that applies: the `credits` row is `same`. A GHSA holds one role per person, the CVE record may hold several. Do not skip `pending` credits. A credit that a Point of Contact excluded on the case under Security Policy section 3.4 (irresponsible disclosure) stays off the case; its row then reads `differs` or `theirs_only`, and you do not propose it.
 - [ ] **Credit handles.** Each credit's `handles` carries the GitHub login the advisory shows for the person (`user.login`), and the hex.pm username when known. A credit for a person with an account here shows a `user_id`; propose the missing handle otherwise.
 
 ### Source

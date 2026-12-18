@@ -191,6 +191,9 @@ check. The agent proposes, and you review and decide on the case page.
 
    - **Publicly known or actively exploited vulnerabilities:** publish
      within 24 hours.
+   - **Details shared outside the coordinated process:** tell a CNA Point of
+     Contact, who sets the embargo
+     ([Security Policy](/security-policy) section 3.2.4).
    - **New reports:** contact the maintainer within 2 business days.
    - **Maximum embargo:** 3 months from the initial report.
    - **Maintainer non-response:** if there is no reply within 1 week,
