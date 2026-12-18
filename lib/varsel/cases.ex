@@ -48,7 +48,7 @@ defmodule Varsel.Cases do
     # Opening a fresh draft is the one lifecycle action exposed to the agent:
     # it creates the empty workspace the agent then fills via proposals, rather
     # than advancing or resolving an existing case (POC-only, same as the UI).
-    tool :open_case, Case, :open
+    tool :open_case, Case, :open, load: [:url]
 
     tool :open_case_from_github_advisory, Case, :open_from_github_advisory do
       description """
@@ -62,6 +62,7 @@ defmodule Varsel.Cases do
       """
 
       select [:id, :title, :state]
+      load [:url]
     end
 
     # The advisory link: reading it and pulling from it. A push and a report
@@ -138,12 +139,13 @@ defmodule Varsel.Cases do
 
     # Case reading + previews (policy-gated: POC or assigned; requires an API key actor).
     tool :list_cases, Case, :list_cases do
-      load [:cve_id]
+      load [:cve_id, :url]
     end
 
     tool :get_case, Case, :read do
       load [
         :cve_id,
+        :url,
         :assignments,
         :invites,
         :references,

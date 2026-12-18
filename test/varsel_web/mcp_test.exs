@@ -157,6 +157,7 @@ defmodule VarselWeb.McpTest do
         |> tool_result()
 
       assert %{"id" => id, "title" => "Header injection in acme_lib", "state" => "draft"} = row
+      assert row["url"] == VarselWeb.Endpoint.url() <> "/cases/#{id}"
 
       case_record = Cases.get_case!(id, actor: poc, load: [github_advisory_link: [:ghsa_id]])
       assert case_record.github_advisory_link.ghsa_id == "GHSA-2cfg-hjmp-qrvw"
@@ -308,6 +309,23 @@ defmodule VarselWeb.McpTest do
     |> mcp("tools/call", %{name: "assign_cve", arguments: %{id: record.id}})
 
     assert Ash.get!(CveRecord, record.id, authorize?: false).state == :draft
+  end
+
+  test "the case tools link to the case page", %{conn: conn} do
+    poc = register_user("poc", :poc)
+    {_api_key, plaintext} = create_api_key(poc)
+
+    assert %{"id" => id, "url" => url} =
+             conn
+             |> tool_call(plaintext, "open_case", %{input: %{title: "Header injection"}})
+             |> tool_result()
+
+    assert url == VarselWeb.Endpoint.url() <> "/cases/#{id}"
+
+    for tool <- ["get_case", "list_cases"] do
+      assert %{"results" => [%{"url" => ^url}]} =
+               conn |> tool_call(plaintext, tool, %{filter: %{id: %{eq: id}}}) |> tool_result()
+    end
   end
 
   test "grant_case_access replies with the case's membership, not its body", %{conn: conn} do
