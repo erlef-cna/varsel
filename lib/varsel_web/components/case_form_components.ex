@@ -270,8 +270,9 @@ defmodule VarselWeb.CaseFormComponents do
       <.input field={@form[:tag_prefix]} type="text" placeholder="e.g. v">
         <:label>Version prefix (optional)</:label>
         <:description>
-          Prepended to every derived version — v for v1.2.3 tags. Empty for bare
-          versions.
+          Prepended to every derived version: v for v1.2.3 tags. Empty for bare
+          versions. On the repository channel of a monorepo, it picks the
+          package's tags, e.g. ueberauth_apple-v.
         </:description>
       </.input>
       <.input field={@form[:tag_suffixes]} type="text" value={list_value(@form[:tag_suffixes])}>

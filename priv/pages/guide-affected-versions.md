@@ -92,6 +92,9 @@ wrong. Investigate before trusting either side.
   gaps between the fixed spans.
 - **No usable repository**: it is gone, or its tags are unreliable or
   incomplete. Enter explicit version boundaries instead of commits.
+- **One repository holds several packages** and tags each as
+  `<package>-v<version>`: set the repository channel's version prefix to the
+  package's own, e.g. `ueberauth_apple-v`. Only its tags then count.
 - **Prereleases** count as releases unless the project opts out, as OTP
   does.
 - **A hosted service** has no versions. When it is deployed from the

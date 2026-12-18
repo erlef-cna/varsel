@@ -345,6 +345,54 @@ defmodule Varsel.Cases.ReachabilityTest do
     end
   end
 
+  describe "a tag prefix (monorepos)" do
+    alias Varsel.Test.StubGitBackend
+
+    @intro String.duplicate("c", 40)
+    @fix String.duplicate("d", 40)
+
+    setup context do
+      %{
+        repo: "https://github.com/acme/#{context.test |> to_string() |> String.replace(~r/\W+/, "-")}"
+      }
+    end
+
+    defp derive_prefixed(repo, intros, fixes) do
+      {:ok, result} =
+        Reachability.derive(repo, intros, fixes, comparator: :semver, tag_prefix: "apple-v")
+
+      result
+    end
+
+    # ueberauth/ueberauth tags each package it holds (`ueberauth_apple-v0.6.1`)
+    # beside the core library's own `v0.6.1`.
+    test "only the package's tags count, read as their version", %{repo: repo} do
+      StubGitBackend.stub_tags(%{
+        {repo, @intro} => ["apple-v0.6.1", "apple-v0.7.0", "google-v0.7.0", "v0.6.1"],
+        {repo, @fix} => ["apple-v0.8.0", "google-v0.8.0", "v0.7.0"]
+      })
+
+      StubGitBackend.stub_all_tags(%{repo => ["apple-v0.6.0", "google-v0.6.0", "v0.6.0"]})
+
+      result = derive_prefixed(repo, [@intro], [@fix])
+
+      assert versions(result) == [{"0.6.1", "0.8.0"}]
+      assert result.pending_fixes == []
+    end
+
+    test "a fix released only under another package's tags is pending", %{repo: repo} do
+      StubGitBackend.stub_tags(%{
+        {repo, @intro} => ["apple-v0.6.1", "google-v0.6.1"],
+        {repo, @fix} => ["google-v0.7.0"]
+      })
+
+      result = derive_prefixed(repo, [@intro], [@fix])
+
+      assert versions(result) == [{"0.6.1", :unbounded}]
+      assert result.pending_fixes == [@fix]
+    end
+  end
+
   describe "fixed_ranges (fix-carrying spans)" do
     test "a fixed run becomes one range, versions never containing the intro do not" do
       # 0.9.x predates the intro: safe, but not by carrying the fix.

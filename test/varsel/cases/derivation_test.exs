@@ -125,6 +125,51 @@ defmodule Varsel.Cases.DerivationTest do
     assert derivation["channels"][channels[:git].id]["github_ranges"] == []
   end
 
+  # ueberauth/ueberauth tags every package it holds as `<package>-v<version>`.
+  test "the repository channel's tag prefix picks the package's tags in a monorepo", %{
+    poc: poc,
+    case: case_record
+  } do
+    StubGitBackend.stub_tags(%{
+      {@repo, @intro_sha} => ["acme_lib-v0.6.1", "acme_lib-v0.7.0", "other-v0.7.0", "v0.6.1"],
+      {@repo, @fix_sha} => ["acme_lib-v0.8.0", "other-v0.8.0", "v0.7.0"]
+    })
+
+    {package, channels} =
+      package_with_channels(
+        poc,
+        case_record,
+        [{:hex, %{name: "acme_lib"}}],
+        [
+          %{event: :introduced, commit_sha: @intro_sha},
+          %{event: :fixed, commit_sha: @fix_sha}
+        ]
+      )
+
+    Cases.edit_package_channel!(channels[:git], %{tag_prefix: "acme_lib-v"}, actor: poc)
+    package = Ash.load!(package, [:channels], authorize?: false)
+
+    assert {:ok, derivation} = Derivation.derive(package)
+
+    assert derivation["channels"][channels[:hex].id]["versions"] == [
+             %{
+               "version" => "0.6.1",
+               "lessThan" => "0.8.0",
+               "status" => "affected",
+               "versionType" => "semver"
+             }
+           ]
+
+    assert derivation["channels"][channels[:git].id]["versions"] == [
+             %{
+               "version" => @intro_sha,
+               "lessThan" => @fix_sha,
+               "status" => "affected",
+               "versionType" => "git"
+             }
+           ]
+  end
+
   test "commits scoped to the repository channel bound the tag-derived channels", %{
     poc: poc,
     case: case_record
