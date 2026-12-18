@@ -31,6 +31,8 @@ defmodule VarselWeb.PageController do
     |> redirect(to: conn.assigns.to)
   end
 
+  # The page body is HTML compiled from priv/pages at build time.
+  # sobelow_skip ["XSS.Raw"]
   def page(conn, _params) do
     # %BASE_URL% lets compiled page bodies (e.g. the API samples on
     # /guide/api-access) reference this deployment's own URL.
