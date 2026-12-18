@@ -406,8 +406,9 @@ connection:
 **Data flow across the boundary:**
 
 1. **Public read.** Anonymous request → read action → policy filters to
-   `state == :published` (CVE) or `always()` (OSV/CWE/CAPEC) → serialized
-   JSON/HTML. No write path. (`cve_record.ex`, `osv_record.ex`)
+   `state == :published` (CVE), to the messages whose window holds now
+   (system messages), or `always()` (OSV/CWE/CAPEC) → serialized JSON/HTML.
+   No write path. (`cve_record.ex`, `system_message.ex`, `osv_record.ex`)
 2. **Report intake.** Authenticated user → `Case.submit_report`
    (`actor_present()`) → arbitrary `report_json` persisted, and a case in
    `:submitted` opened with the submitter assigned → a `report_submitted`
@@ -444,9 +445,10 @@ claims:
 - **Anonymous read surface** (HTML/JSON/feeds, the CWE browser, and the
   unauthenticated LiveViews of §2). Reachable from anonymous HTTP. A finding
   is in model only if it lets an anonymous caller read a non-`published`
-  record, or read a resource whose policy is not `always()`-public. GraphQL
-  and MCP expose the same reads but require a login, so a "public data over
-  GraphQL/MCP" claim is an authenticated-read claim.
+  record, a system message outside its window, or any other resource whose
+  policy is not `always()`-public. GraphQL and MCP expose the same reads but
+  require a login, so a "public data over GraphQL/MCP" claim is an
+  authenticated-read claim.
 - **`repo_url` git egress.** Reachable only by a POC or a supporter assigned
   to that case. An assigned user with no role can only
   propose a `repo_url`, so the host is reached when a supporter or POC

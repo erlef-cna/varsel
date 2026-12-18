@@ -39,6 +39,7 @@ import {
   BoardMemory,
 } from "./hooks"
 import {install as installPriorityNav} from "./priority_nav"
+import {install as installSystemMessages, keepState as keepSystemMessageState} from "./system_messages"
 
 installPriorityNav()
 
@@ -135,10 +136,13 @@ if (document.readyState === "loading") {
   initTocScrollSpy()
 }
 
+installSystemMessages()
+
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
+  dom: {onBeforeElUpdated: keepSystemMessageState},
   hooks: {
     ...colocatedHooks,
     AutoGrow,

@@ -11,8 +11,10 @@ import "phoenix_html"
 import {hooks as colocatedHooks} from "phoenix-colocated/varsel"
 import * as Hooks from "./hooks"
 import {install as installPriorityNav} from "./priority_nav"
+import {install as installSystemMessages} from "./system_messages"
 
 installPriorityNav()
+installSystemMessages()
 
 ;(function () {
   window.storybook = {Hooks: {...colocatedHooks, ...Hooks}}

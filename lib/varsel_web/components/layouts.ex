@@ -97,11 +97,16 @@ defmodule VarselWeb.Layouts do
     default: nil,
     doc: "the caller's `@socket` or `@conn`; `live_render/3` mounts the notification bell with it."
 
+  attr :system_messages, :list,
+    default: [],
+    doc: "the messages that show now, as `VarselWeb.SystemMessagesAssign` assigns them"
+
   slot :inner_block, required: true
 
   def app(assigns) do
     ~H"""
     <.site_nav current_user={@current_user} current_path={@current_path} socket={@socket} />
+    <.system_messages messages={@system_messages} />
     <main class="flex-1">
       {render_slot(@inner_block)}
     </main>
@@ -111,6 +116,68 @@ defmodule VarselWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  @doc """
+  The system messages, one strip each, under the site nav.
+
+  A reader collapses a message longer than one line to its first line.
+  `assets/js/system_messages.js` shows the collapse button and keeps a
+  message collapsed across pages until the message changes.
+  """
+  attr :messages, :list, required: true, doc: "`Varsel.SystemMessages.SystemMessage` records"
+
+  def system_messages(assigns) do
+    ~H"""
+    <div :if={@messages != []} id="system-messages">
+      <div
+        :for={message <- @messages}
+        id={"system-message-#{message.id}"}
+        class={["system-message", "system-message-#{message.kind}"]}
+        role="note"
+        aria-label={system_message_label(message.kind)}
+        data-system-message={"#{message.id}@#{DateTime.to_unix(message.updated_at, :microsecond)}"}
+      >
+        <div class="container mx-auto px-4 sm:px-6 lg:px-8 max-w-6xl py-2 flex items-start gap-3 text-sm">
+          <.icon
+            name={system_message_icon(message.kind)}
+            class="system-message-icon size-5 shrink-0 mt-0.5"
+          />
+          <.system_message_body body={message.body} />
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs btn-square shrink-0"
+            aria-expanded="true"
+            aria-label="Collapse or expand this message"
+            data-system-message-toggle
+            hidden
+          >
+            <.icon name="hero-chevron-up-micro" class="system-message-toggle-icon size-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :body, :string, required: true
+
+  # `to_display_html/2` sanitizes its output.
+  # sobelow_skip ["XSS.Raw"]
+  defp system_message_body(assigns) do
+    ~H"""
+    <div class="system-message-body prose prose-sm max-w-none flex-1 min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
+      {raw(Varsel.Cases.Markdown.to_display_html(@body, button: :dead))}
+    </div>
+    """
+  end
+
+  defp system_message_icon(:info), do: "hero-information-circle"
+  defp system_message_icon(:warning), do: "hero-exclamation-triangle"
+  defp system_message_icon(:alert), do: "hero-exclamation-circle"
+
+  defp system_message_label(:info), do: "Notice"
+  defp system_message_label(:warning), do: "Warning"
+  defp system_message_label(:alert), do: "Alert"
 
   @doc """
   Shows the flash group with standard titles and content.
@@ -260,6 +327,12 @@ defmodule VarselWeb.Layouts do
           >
             <.nav_link href={~p"/predisclosure-lists"} current_path={@current_path}>Lists</.nav_link>
           </li>
+          <li
+            :if={Ash.can?({Varsel.SystemMessages.SystemMessage, :list}, @current_user)}
+            class="shrink-0"
+          >
+            <.nav_link href={~p"/system-messages"} current_path={@current_path}>Messages</.nav_link>
+          </li>
         </ul>
 
         <div class="shrink-0 flex items-center gap-2">
@@ -338,6 +411,9 @@ defmodule VarselWeb.Layouts do
               <li :if={Ash.can?({Varsel.Predisclosure.PredisclosureList, :read}, @current_user)}>
                 <.more_link href={~p"/predisclosure-lists"} current_path={@current_path}>Lists</.more_link>
               </li>
+              <li :if={Ash.can?({Varsel.SystemMessages.SystemMessage, :list}, @current_user)}>
+                <.more_link href={~p"/system-messages"} current_path={@current_path}>Messages</.more_link>
+              </li>
             </ul>
           </div>
         </div>
@@ -369,6 +445,7 @@ defmodule VarselWeb.Layouts do
     "/cases",
     "/users",
     "/predisclosure-lists",
+    "/system-messages",
     "/settings/tokens",
     "/settings/notifications",
     "/notifications"

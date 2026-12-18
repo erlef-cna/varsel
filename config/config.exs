@@ -261,6 +261,7 @@ config :varsel,
     Varsel.GitHub,
     Varsel.Notifications,
     Varsel.Predisclosure,
+    Varsel.SystemMessages,
     Varsel.AuditTrail
   ]
 

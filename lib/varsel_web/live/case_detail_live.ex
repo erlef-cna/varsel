@@ -950,6 +950,7 @@ defmodule VarselWeb.CaseDetailLive do
       flash={@flash}
       current_user={@current_user}
       current_path={@current_path}
+      system_messages={@system_messages}
       socket={@socket}
     >
       <.case_header
