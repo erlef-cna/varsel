@@ -37,6 +37,12 @@ defmodule Varsel.Accounts.UserIdentity do
     table "user_identities"
     repo Varsel.Repo
 
+    custom_indexes do
+      index ["(username::text) gin_trgm_ops"],
+        name: "user_identities_username_trgm_index",
+        using: "gin"
+    end
+
     references do
       # A provider link is meaningless without the account it links to.
       reference :user, on_delete: :delete

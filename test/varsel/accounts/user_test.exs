@@ -107,22 +107,28 @@ defmodule Varsel.Accounts.UserTest do
     end
 
     test "with no query lists everyone, points of contact and supporters first", ctx do
-      ids = ctx.tag |> search(ctx.poc) |> Enum.map(& &1.id)
+      ids = nil |> search(ctx.poc) |> Enum.map(& &1.id)
 
-      assert [ctx.poc.id, ctx.supporter.id] == Enum.take(ids, 2)
+      assert length(ids) == Ash.count!(User, authorize?: false)
+      position = &Enum.find_index(ids, fn id -> id == &1.id end)
+      assert position.(ctx.poc) < position.(ctx.supporter)
+      assert position.(ctx.supporter) < position.(ctx.member)
+    end
+
+    test "with a query lists every match", ctx do
+      ids = ctx.tag |> search(ctx.poc) |> Enum.map(& &1.id)
 
       assert Enum.sort(ids) ==
                Enum.sort([ctx.poc.id, ctx.supporter.id, ctx.member.id, ctx.hex_user.id])
-
-      assert length(Accounts.search_users!(nil, actor: ctx.poc)) ==
-               Ash.count!(User, authorize?: false)
     end
 
     test "matches the name and either provider handle, ignoring case", ctx do
-      assert [found] = search("#{ctx.tag}HEX", ctx.poc)
+      # Every handle here starts with the same tag, so the others match by
+      # similarity too. The best match leads.
+      assert [found | _similar] = search("#{ctx.tag}HEX", ctx.poc)
       assert found.id == ctx.hex_user.id
 
-      assert [found] = search("#{ctx.tag}MEMBER", ctx.poc)
+      assert [found | _similar] = search("#{ctx.tag}MEMBER", ctx.poc)
       assert found.id == ctx.member.id
 
       assert [found] = search("named member", ctx.poc)
@@ -140,14 +146,58 @@ defmodule Varsel.Accounts.UserTest do
       assert Enum.sort(ids) == Enum.sort([ctx.supporter.id, ctx.hex_user.id])
     end
 
+    # Neither has a trigram, so only an unescaped wildcard would match.
     test "escapes the pattern characters a query may contain", ctx do
-      assert [] = Accounts.search_users!("%#{ctx.tag}_", actor: ctx.poc)
+      assert [] = Accounts.search_users!("%", actor: ctx.poc)
+      assert [] = Accounts.search_users!("_", actor: ctx.poc)
     end
 
     test "a non-POC finds only themselves", ctx do
       assert [only] = search(ctx.tag, ctx.supporter)
       assert only.id == ctx.supporter.id
       assert [] = search("#{ctx.tag}member", ctx.supporter)
+    end
+
+    test "matches a word that is spelled a little differently", ctx do
+      user =
+        "#{ctx.tag}knight"
+        |> register_user()
+        |> Ash.update!(%{name: "Don Quixote"}, action: :update, authorize?: false)
+
+      assert [found] = search("Quixotte", ctx.poc)
+      assert found.id == user.id
+    end
+
+    test "lists the best match first", ctx do
+      assert [first | _rest] = search("#{ctx.tag}supporter", ctx.poc)
+      assert first.id == ctx.supporter.id
+    end
+
+    test "matches the notification email for a POC", ctx do
+      assert [found] = search(email(ctx.member), ctx.poc)
+      assert found.id == ctx.member.id
+    end
+
+    # The credit resolution reads every user, but not their emails or roles.
+    test "matches and orders by no field the actor may not see on every user", ctx do
+      claim = Varsel.Service.identity_claim()
+
+      assert [] = search(email(ctx.member), claim)
+
+      by_name =
+        User
+        |> Ash.Query.sort(display_name: :asc, id: :asc)
+        |> Ash.read!(authorize?: false)
+        |> Enum.map(& &1.id)
+
+      assert nil |> search(claim) |> Enum.map(& &1.id) == by_name
+    end
+
+    defp email(user) do
+      User
+      |> Ash.get!(user.id, authorize?: false)
+      |> Map.fetch!(:notification_email)
+      |> to_string()
     end
 
     defp search(query, actor) do

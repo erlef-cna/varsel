@@ -4,37 +4,57 @@
 
 defmodule VarselWeb.UserManagementLive do
   @moduledoc """
-  POC-only user management: list all users and change their role.
+  POC-only user management: find users and change their role.
   """
   use VarselWeb, :live_view
 
-  import AshPhoenix.LiveView, only: [keep_live: 4]
-  import VarselWeb.LivePagination, only: [change_page: 3, jump_to_page: 3]
+  import AshPhoenix.LiveView, only: [keep_live: 4, page_link_params: 2]
   import VarselWeb.UserComponents, only: [avatar_disc: 1]
 
   alias Varsel.Accounts
-  alias Varsel.Accounts.User
   alias Varsel.Accounts.User.Role
 
   @roles Enum.map(Role.values(), &{Role.label(&1), &1}) ++ [{"None", nil}]
 
   @impl Phoenix.LiveView
   def mount(_params, _session, socket) do
-    socket =
-      socket
-      |> assign(page_title: "User Management", roles: @roles)
-      |> keep_live(:users, &list_users/2, subscribe: "user:all", results: :lose)
-
-    {:ok, socket}
+    {:ok, assign(socket, page_title: "User Management", roles: @roles)}
   end
 
   @impl Phoenix.LiveView
-  def handle_event("paginate", %{"page" => target}, socket) do
-    {:noreply, change_page(socket, :users, target)}
+  def handle_params(params, _url, socket) do
+    socket.endpoint.unsubscribe("user:all")
+
+    {:noreply,
+     socket
+     |> assign(query: params["q"] || "", page_opts: [count: true, offset: offset_param(params)])
+     |> keep_live(:users, &list_users/2, subscribe: "user:all", results: :lose)}
+  end
+
+  defp offset_param(params) do
+    case Integer.parse(params["offset"] || "") do
+      {offset, ""} when offset >= 0 -> offset
+      _not_an_offset -> 0
+    end
+  end
+
+  @impl Phoenix.LiveView
+  def handle_event("search", %{"query" => query}, socket) do
+    {:noreply, push_patch(socket, to: users_path(0, query))}
   end
 
   def handle_event("jump_page", %{"page" => target}, socket) do
-    {:noreply, jump_to_page(socket, :users, target)}
+    socket =
+      case Integer.parse(target) do
+        {number, ""} when number >= 1 ->
+          offset = (number - 1) * socket.assigns.users.limit
+          push_patch(socket, to: users_path(offset, socket.assigns.query))
+
+        _not_a_page ->
+          socket
+      end
+
+    {:noreply, socket}
   end
 
   def handle_event("set_role", %{"user_id" => user_id, "role" => role}, socket) do
@@ -86,18 +106,32 @@ defmodule VarselWeb.UserManagementLive do
     """
   end
 
-  # The keep_live callback: page_opts is nil on the first run and the stored
-  # page's options on a refetch, so a role change keeps the page the user is
-  # on. Points of contact lead the list, then supporters, then everyone by
-  # display name — sorted in the query, so a page is ordered against the whole
-  # table rather than only the rows it happens to hold.
   defp list_users(socket, page_opts) do
-    Accounts.list_users!(
+    Accounts.search_users!(socket.assigns.query,
       actor: socket.assigns.current_user,
-      query: Ash.Query.sort(User, role_rank: :asc, display_name: :asc),
-      page: page_opts || [count: true, offset: 0],
+      page: page_opts || socket.assigns.page_opts,
       load: [:display_name, :github_username, :hex_username, :avatar_url]
     )
+  end
+
+  defp users_step_path(page, target, query) do
+    case page_link_params(page, target) do
+      :invalid -> nil
+      params -> users_path(Keyword.get(params, :offset, 0), query)
+    end
+  end
+
+  defp users_path(offset, query) do
+    params =
+      Enum.reject(
+        [q: (query != "" && query) || nil, offset: (offset != 0 && offset) || nil],
+        fn {_key, value} -> is_nil(value) end
+      )
+
+    case params do
+      [] -> ~p"/users"
+      params -> ~p"/users?#{params}"
+    end
   end
 
   defp role_value(nil), do: ""
@@ -132,13 +166,24 @@ defmodule VarselWeb.UserManagementLive do
         <:eyebrow>CNA Console</:eyebrow>
         <:title>Users</:title>
         <:subtitle>Manage who can access the CNA tooling and their role.</:subtitle>
+        <:actions>
+          <.console_search
+            id="user-search"
+            value={@query}
+            placeholder="Search by name, handle or email…"
+          />
+        </:actions>
       </.page_header>
 
       <.page_container>
         <.list_card empty?={@users.results == []}>
-          <:empty>No users yet.</:empty>
+          <:empty>{if @query == "", do: "No users yet.", else: "No users match."}</:empty>
           <:footer :if={paged?(@users)}>
-            <.pagination page={@users} noun="user" />
+            <.pagination
+              page={@users}
+              noun="user"
+              patch={&users_step_path(@users, &1, @query)}
+            />
           </:footer>
 
           <div class="overflow-x-auto">
@@ -154,7 +199,7 @@ defmodule VarselWeb.UserManagementLive do
                 </tr>
               </thead>
               <tbody>
-                <tr :for={user <- @users.results} class="hover:bg-base-300/40">
+                <tr :for={user <- @users.results} id={"user-#{user.id}"} class="hover:bg-base-300/40">
                   <td class="font-medium">
                     <span class="flex items-center gap-2">
                       <.avatar_disc user={user} />

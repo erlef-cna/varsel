@@ -3,6 +3,7 @@
   "installed": [
     "ash-functions",
     "citext",
-    "btree_gist"
+    "btree_gist",
+    "pg_trgm"
   ]
 }

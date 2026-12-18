@@ -11,7 +11,8 @@ defmodule Varsel.Repo do
     # Add extensions here, and the migration generator will install them.
     # btree_gist lets an exclusion constraint compare uuid/text for equality,
     # which is how `user_identities` keeps one address to one account.
-    ["ash-functions", "citext", "btree_gist"]
+    # pg_trgm matches the user search by word similarity.
+    ["ash-functions", "citext", "btree_gist", "pg_trgm"]
   end
 
   # Don't open unnecessary transactions

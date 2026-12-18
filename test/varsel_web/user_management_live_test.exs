@@ -95,6 +95,38 @@ defmodule VarselWeb.UserManagementLiveTest do
     refute has_element?(lv, ~s{form[phx-change="set_role"]})
   end
 
+  describe "searching and paging" do
+    setup %{conn: conn} do
+      tag = "u#{System.unique_integer([:positive])}"
+      poc = register("#{tag}poc", :poc)
+      %{tag: tag, poc: poc, conn: log_in(conn, poc)}
+    end
+
+    test "a search narrows the list and lands in the URL", %{conn: conn, tag: tag} do
+      alice = register("#{tag}alice")
+      bob = register("#{tag}bob")
+
+      {:ok, lv, _html} = live(conn, ~p"/users")
+
+      lv |> form("#user-search", %{"query" => "#{tag}alice"}) |> render_change()
+      assert_patch(lv, ~p"/users?#{[q: "#{tag}alice"]}")
+
+      assert has_element?(lv, "#user-#{alice.id}")
+      refute has_element?(lv, "#user-#{bob.id}")
+    end
+
+    test "a page opens from its URL, and the pager keeps the search", %{conn: conn, tag: tag} do
+      for n <- 1..26, do: register("#{tag}user#{n}")
+
+      {:ok, lv, _html} = live(conn, ~p"/users?#{[q: tag]}")
+      assert has_element?(lv, ~s{a[href="#{~p"/users?#{[q: tag, offset: 25]}"}"]})
+
+      {:ok, lv, _html} = live(conn, ~p"/users?#{[q: tag, offset: 25]}")
+
+      assert [_first, _second] = lv |> element("tbody") |> render() |> rows()
+    end
+  end
+
   test "an anonymous visitor is refused", %{conn: conn} do
     assert_raise Ash.Error.Forbidden, fn -> live(conn, ~p"/users") end
   end
