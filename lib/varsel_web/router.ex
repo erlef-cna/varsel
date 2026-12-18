@@ -11,6 +11,7 @@ defmodule VarselWeb.Router do
   alias Varsel.Accounts.User
   alias VarselWeb.Plugs.ApiKeyAuth
   alias VarselWeb.Plugs.HexServiceAuth
+  alias VarselWeb.Plugs.Maintenance
   alias VarselWeb.Plugs.OauthBearerAuth
   alias VarselWeb.Plugs.PublicResource
 
@@ -20,6 +21,7 @@ defmodule VarselWeb.Router do
   # the actor for the credential it accepts. Anonymous requests get the 401
   # challenge.
   pipeline :graphql do
+    plug Maintenance, :refuse
     plug ApiKeyAuth
     plug OauthBearerAuth, oauth2_server: Varsel.Oauth2Server, scope: "gql", resource: :gql
     plug AshGraphql.Plug
@@ -33,6 +35,7 @@ defmodule VarselWeb.Router do
     plug :protect_from_forgery
     plug :put_secure_browser_headers
     plug :load_from_session, load: @nav_user_load
+    plug Maintenance, :anonymous
     # The OAuth consent screen identifies the consenting user through the
     # conn's Ash actor (Ash.PlugHelpers.get_actor/1).
     plug :set_actor, :user
@@ -48,6 +51,7 @@ defmodule VarselWeb.Router do
   # layout with no site nav or footer.
   pipeline :auth_browser do
     plug :accepts, ["html"]
+    plug Maintenance, :refuse
     plug :fetch_session
     plug :fetch_live_flash
     plug :put_root_layout, html: {VarselWeb.Layouts, :root_auth}
@@ -70,6 +74,7 @@ defmodule VarselWeb.Router do
   pipeline :api do
     plug :accepts, ["json"]
     plug ApiKeyAuth
+    plug Maintenance, :anonymous
     # Public JSON data — drop CORP so it can be fetched cross-origin.
     plug PublicResource
   end
@@ -78,6 +83,7 @@ defmodule VarselWeb.Router do
   # requires a login: either an `eefcna_` API key or an OAuth 2.1 access
   # token; anonymous requests get the 401 discovery challenge.
   pipeline :mcp do
+    plug Maintenance, :refuse
     plug ApiKeyAuth
     plug OauthBearerAuth, oauth2_server: Varsel.Oauth2Server, scope: "mcp", resource: :mcp
   end
@@ -86,12 +92,14 @@ defmodule VarselWeb.Router do
   # metadata) — called by external OAuth clients, so no session/CSRF.
   pipeline :oauth_protocol do
     plug :accepts, ["json"]
+    plug Maintenance, :refuse
   end
 
   # hex.pm's calls. Authenticated as a system rather than a person,
   # so no actor is set and the routes behind it carry no user identity.
   pipeline :hex_intake do
     plug :accepts, ["json"]
+    plug Maintenance, :refuse
     plug HexServiceAuth
   end
 
@@ -100,6 +108,7 @@ defmodule VarselWeb.Router do
   # authorization.
   pipeline :github_manual do
     plug :accepts, ["json"]
+    plug Maintenance, :refuse
   end
 
   scope "/gql" do

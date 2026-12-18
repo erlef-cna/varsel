@@ -68,6 +68,23 @@ oauth_provider_config = fn prefix, optional ->
   end
 end
 
+# false (the default), online or offline. See `Varsel.Maintenance`.
+config :varsel,
+       :maintenance_mode,
+       (case System.get_env("MAINTENANCE_MODE", "false") do
+          value when value in ["", "false"] ->
+            false
+
+          "online" ->
+            :online
+
+          "offline" ->
+            :offline
+
+          other ->
+            raise "MAINTENANCE_MODE must be false, online or offline, not #{inspect(other)}"
+        end)
+
 if config_env() != :test do
   # MITRE credentials are opt-in in development: with none of the variables
   # set, a built-in mock (`Varsel.Dev.MitreCveApiMock`) stands in for the MITRE
