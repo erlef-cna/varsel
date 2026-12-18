@@ -24,8 +24,15 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.StoreAdvisory do
   defp store(%{valid?: false} = changeset), do: changeset
 
   defp store(changeset) do
-    advisory = changeset.context[:github_advisory] || Changeset.get_argument(changeset, :advisory)
+    put(
+      changeset,
+      changeset.context[:github_advisory] || Changeset.get_argument(changeset, :advisory)
+    )
+  end
 
+  @doc "Writes `advisory` onto the link the changeset writes."
+  @spec put(Changeset.t(), map() | nil) :: Changeset.t()
+  def put(changeset, advisory) do
     case GitHubAdvisory.summary(advisory) do
       %{ghsa_id: ghsa_id, html_url: html_url} = summary
       when is_binary(ghsa_id) and is_binary(html_url) ->

@@ -281,6 +281,11 @@ defmodule Varsel.Notifications.Emails do
     url(~p"/cases/#{case_id}/disclosure")
   end
 
+  defp subject_url(%Notification{kind: kind, case_id: case_id})
+       when kind in [:github_advisory_closed, :github_advisory_published] do
+    url(~p"/cases/#{case_id}/github")
+  end
+
   defp subject_url(%Notification{case_id: case_id}) do
     url(~p"/cases/#{case_id}")
   end

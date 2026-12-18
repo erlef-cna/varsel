@@ -114,6 +114,17 @@ defmodule Varsel.Notifications.Notification do
       filter expr(case_id == ^arg(:case_id) and kind == :disclosure_overdue and is_nil(read_at))
     end
 
+    read :unread_github_advisory_concluded do
+      description "The unread notices that one case's GitHub advisory was closed or published, for every user."
+      argument :case_id, :uuid, allow_nil?: false
+
+      filter expr(
+               case_id == ^arg(:case_id) and
+                 kind in [:github_advisory_published, :github_advisory_closed] and
+                 is_nil(read_at)
+             )
+    end
+
     read :unread_mine do
       description "The acting user's unread notifications."
       filter expr(is_nil(read_at))
@@ -304,7 +315,18 @@ defmodule Varsel.Notifications.Notification do
       on :case_published, :notify_case_published, action: :fan_out, delivery: @delivery
       on :record_drifted, :notify_record_drifted, action: :fan_out, delivery: @delivery
       on :disclosure_overdue, :notify_disclosure_overdue, action: :fan_out, delivery: @delivery
+
+      on :github_advisory_concluded, :notify_github_advisory_concluded,
+        action: :fan_out,
+        delivery: @delivery
+
       on :case_shared, :notify_case_shared, action: :fan_out, delivery: @delivery
+
+      on :case_published, :resolve_github_advisory_concluded,
+        action: :resolve,
+        read_action: :unread_github_advisory_concluded,
+        args: [case_id: :case_id],
+        delivery: @delivery
 
       on :planned_disclosure_changed, :resolve_disclosure_overdue,
         action: :resolve,

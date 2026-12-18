@@ -58,6 +58,14 @@ defmodule Varsel.Notifications.Kind do
       disclosure_overdue: [
         label: "Disclosure date passed",
         description: "The planned disclosure date of an unpublished case passed more than 8 hours ago."
+      ],
+      github_advisory_published: [
+        label: "GitHub advisory published",
+        description: "The GitHub advisory linked to a case in progress was published."
+      ],
+      github_advisory_closed: [
+        label: "GitHub advisory closed",
+        description: "The GitHub advisory linked to a case in progress was closed."
       ]
     ]
 
@@ -76,6 +84,8 @@ defmodule Varsel.Notifications.Kind do
   def audience(:record_drifted), do: :reviewers
   def audience(:case_assigned), do: :recipient
   def audience(:disclosure_overdue), do: :assigned
+  def audience(:github_advisory_published), do: :assigned
+  def audience(:github_advisory_closed), do: :assigned
   def audience(:case_shared), do: :subscribers
 
   @doc """

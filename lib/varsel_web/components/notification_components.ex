@@ -58,6 +58,12 @@ defmodule VarselWeb.NotificationComponents do
     report_submitted: [label: "New reports", icon: "hero-inbox-arrow-down", tone: :act],
     record_drifted: [label: "Drifted records", icon: "hero-arrows-right-left", tone: :act],
     disclosure_overdue: [label: "Disclosure dates passed", icon: "hero-calendar", tone: :act],
+    github_advisory_closed: [label: "GitHub advisories closed", icon: "hero-x-circle", tone: :act],
+    github_advisory_published: [
+      label: "GitHub advisories published",
+      icon: "hero-globe-alt",
+      tone: :act
+    ],
     mentioned: [label: "Mentions", icon: "hero-at-symbol", tone: :mention],
     case_assigned: [label: "Added to a case", icon: "hero-user-plus", tone: :addressed],
     case_shared: [label: "Shared with you", icon: "hero-share", tone: :addressed],
@@ -349,6 +355,9 @@ defmodule VarselWeb.NotificationComponents do
   def subject_path(%{kind: :record_drifted, case_id: case_id}), do: ~p"/cases/#{case_id}/cve/diff"
 
   def subject_path(%{kind: :disclosure_overdue, case_id: case_id}), do: ~p"/cases/#{case_id}/disclosure"
+
+  def subject_path(%{kind: kind, case_id: case_id}) when kind in [:github_advisory_closed, :github_advisory_published],
+    do: ~p"/cases/#{case_id}/github"
 
   def subject_path(%{case_id: case_id}), do: ~p"/cases/#{case_id}"
 end

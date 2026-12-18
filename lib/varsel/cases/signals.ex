@@ -73,6 +73,15 @@ defmodule Varsel.Cases.Signals do
       argument :case_id, :uuid, allow_nil?: false
     end
 
+    signal :github_advisory_concluded do
+      description "The GitHub advisory linked to a case was closed or published."
+      argument :case_id, :uuid, allow_nil?: false
+
+      argument :state, Varsel.Cases.GitHubAdvisory.State,
+        allow_nil?: false,
+        description: "The advisory's new state: closed or published."
+    end
+
     signal :planned_disclosure_changed do
       description "Someone changed or cleared the planned disclosure date of a case."
       argument :case_id, :uuid, allow_nil?: false

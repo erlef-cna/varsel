@@ -10,7 +10,9 @@ defmodule Varsel.Notifications.Notification.Actions.FanOut do
   a shared case only the subscribers whose list still holds it, and a review a
   POC requested reaches nobody. A review on a case with no POC
   assigned is an `:unassigned_review_requested` for the POCs who want one,
-  or a plain `:review_requested` for every POC while none does.
+  or a plain `:review_requested` for every POC while none does. The end of a
+  linked GitHub advisory reaches the case's people only while the case is in
+  draft, review or approved.
 
   Implements `Varsel.Notifications.Notification`'s `:fan_out` action, the
   listener of every signal that raises a notification. A failure raises, so
@@ -22,6 +24,7 @@ defmodule Varsel.Notifications.Notification.Actions.FanOut do
   alias Varsel.Accounts.User
   alias Varsel.Cases
   alias Varsel.Cases.CaseAssignment
+  alias Varsel.Cases.Signals.GithubAdvisoryConcluded
   alias Varsel.Notifications
   alias Varsel.Notifications.Kind
   alias Varsel.Notifications.Preference
@@ -68,6 +71,12 @@ defmodule Varsel.Notifications.Notification.Actions.FanOut do
   defp event(%Cases.Signals.DisclosureOverdue{} = signal),
     do: %{kind: :disclosure_overdue, case_id: signal.case_id, actor_id: nil}
 
+  defp event(%GithubAdvisoryConcluded{state: :published} = signal),
+    do: %{kind: :github_advisory_published, case_id: signal.case_id, actor_id: nil}
+
+  defp event(%GithubAdvisoryConcluded{state: :closed} = signal),
+    do: %{kind: :github_advisory_closed, case_id: signal.case_id, actor_id: nil}
+
   defp event(%Cases.Signals.CommentPosted{} = signal),
     do: %{kind: :comment_posted, case_id: signal.case_id, actor_id: signal.actor_id}
 
@@ -85,6 +94,18 @@ defmodule Varsel.Notifications.Notification.Actions.FanOut do
 
   defp route(%{kind: :review_requested} = event, opts) do
     if requested_by_poc?(event.actor_id, opts), do: {event, []}, else: route_review(event, opts)
+  end
+
+  # A case not yet accepted, or one already closed or published, has no
+  # draft for the advisory's end to cut short.
+  defp route(%{kind: kind} = event, opts) when kind in [:github_advisory_published, :github_advisory_closed] do
+    case Cases.get_case(event.case_id, opts) do
+      {:ok, %{state: state}} when state in [:draft, :review, :approved] ->
+        {event, audience(event, opts)}
+
+      _otherwise ->
+        {event, []}
+    end
   end
 
   defp route(event, opts), do: {event, audience(event, opts)}

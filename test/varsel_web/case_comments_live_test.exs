@@ -461,7 +461,7 @@ defmodule VarselWeb.CaseCommentsLiveTest do
           actor: poc
         )
 
-      Cases.sync_github_advisory_comments!(link, actor: Varsel.Service.github_comment_sync())
+      Cases.sync_github_advisory!(link, actor: Varsel.Service.github_comment_sync())
     end
 
     defp github_comment(id, body, login) do

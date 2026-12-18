@@ -55,6 +55,10 @@ defmodule Varsel.Notifications do
       define :list_unread_disclosure_overdue_notifications,
         action: :unread_disclosure_overdue,
         args: [:case_id]
+
+      define :list_unread_github_advisory_concluded_notifications,
+        action: :unread_github_advisory_concluded,
+        args: [:case_id]
     end
   end
 
