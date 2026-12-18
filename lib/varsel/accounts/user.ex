@@ -158,6 +158,14 @@ defmodule Varsel.Accounts.User do
   postgres do
     table "users"
     repo Varsel.Repo
+
+    custom_indexes do
+      index ["name gin_trgm_ops"], name: "users_name_trgm_index", using: "gin"
+
+      index ["(notification_email::text) gin_trgm_ops"],
+        name: "users_notification_email_trgm_index",
+        using: "gin"
+    end
   end
 
   paper_trail do
@@ -212,7 +220,11 @@ defmodule Varsel.Accounts.User do
     end
 
     read :search do
-      description "Lists the users whose name or provider handle contains the query."
+      description """
+      Lists the users whose name, provider handle or, for an actor who may see
+      it, notification email matches the query, best match first. Every user
+      without a query.
+      """
 
       argument :query, :ci_string, allow_nil?: true
 
@@ -221,20 +233,13 @@ defmodule Varsel.Accounts.User do
         default []
       end
 
-      # Only fields every reader of the row may see take part in the match, so
-      # a hit never discloses a field the field policies withhold.
-      prepare build(
-                filter:
-                  expr(
-                    contains(name, ^arg(:query)) or
-                      contains(github_username, ^arg(:query)) or
-                      contains(hex_username, ^arg(:query))
-                  )
-              ),
-              where: [present(:query)]
-
       filter expr(id not in ^arg(:exclude_ids))
-      prepare build(sort: [role_rank: :asc, display_name: :asc])
+      prepare Varsel.Accounts.User.Preparations.Search
+
+      pagination offset?: true,
+                 countable: :by_default,
+                 default_limit: 25,
+                 required?: false
     end
 
     read :get_by_subject do
