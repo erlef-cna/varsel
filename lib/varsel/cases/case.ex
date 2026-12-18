@@ -1721,6 +1721,11 @@ defmodule Varsel.Cases.Case do
       public? true
     end
 
+    calculate :url, :string, Varsel.Cases.Case.Calculations.Url do
+      description "The absolute URL of the case page."
+      public? true
+    end
+
     calculate :upstream_cve, :boolean, expr(cve_record.upstream == true) do
       description "Another CNA assigned the case's CVE ID. The case publishes an enrichment of it."
       public? true
