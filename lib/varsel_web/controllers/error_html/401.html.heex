@@ -18,6 +18,7 @@
     </p>
     <:actions>
       <.link
+        :if={Varsel.Maintenance.mode() != :online}
         href={VarselWeb.SignInPath.for(assigns[:conn])}
         rel="nofollow"
         class="btn btn-primary"

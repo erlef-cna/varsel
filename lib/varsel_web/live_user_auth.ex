@@ -26,8 +26,12 @@ defmodule VarselWeb.LiveUserAuth do
   # option, so the nav's fields are filled in here. Calculations record no
   # loaded-ness on the struct, so `lazy?` cannot tell the reconnect from the
   # mount that already has them and both pay for the load.
+  #
+  # Online maintenance leaves every LiveView anonymous.
   def on_mount(:live_user, _params, _session, socket) do
-    case socket.assigns[:current_user] do
+    user = if Varsel.Maintenance.mode() == :online, do: nil, else: socket.assigns[:current_user]
+
+    case user do
       nil -> {:cont, assign(socket, :current_user, nil)}
       user -> {:cont, assign(socket, :current_user, Ash.load!(user, Layouts.nav_user_load()))}
     end

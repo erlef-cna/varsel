@@ -366,7 +366,7 @@ defmodule VarselWeb.Layouts do
             </ul>
           </div>
           <.link
-            :if={is_nil(@current_user)}
+            :if={is_nil(@current_user) and Varsel.Maintenance.mode() != :online}
             navigate={VarselWeb.SignInPath.for(@current_path)}
             rel="nofollow"
             aria-label="Sign in"

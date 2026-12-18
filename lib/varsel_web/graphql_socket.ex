@@ -40,7 +40,11 @@ defmodule VarselWeb.GraphqlSocket do
   @scope "gql"
 
   @impl Phoenix.Socket
-  def connect(params, socket, _connect_info) do
+  def connect(params, socket, connect_info) do
+    if Varsel.Maintenance.mode(), do: :error, else: authenticate(params, socket, connect_info)
+  end
+
+  defp authenticate(params, socket, _connect_info) do
     case actor(params) do
       {:ok, user, credential} ->
         # `id/1` covers the credential; the user topic covers the authority it

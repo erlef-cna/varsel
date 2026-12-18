@@ -88,6 +88,7 @@ defmodule VarselWeb.Endpoint do
   # not covered by put_secure_browser_headers or the CSP. Ahead of
   # SearchIndexing so its early robots.txt response carries them too.
   plug VarselWeb.Plugs.SecurityHeaders
+  plug VarselWeb.Plugs.Maintenance, :offline
   plug VarselWeb.Plugs.SearchIndexing
   plug VarselWeb.Plugs.SignInDetails
   plug VarselWeb.Router
