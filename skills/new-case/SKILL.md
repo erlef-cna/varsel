@@ -783,6 +783,12 @@ proposal is accepted.
 package is created (`pkg:github/...`, or `pkg:generic` for a forge with no purl type of its own).
 Only add a forge channel for something like a second host.
 
+**A monorepo needs a tag prefix on the repository channel.** When the repository holds several
+packages and tags each as `<package>-v<version>` (`ueberauth_apple-v0.6.1`), derivation skips the
+package's own tags and reads another package's bare tags (`v0.6.1`) as its releases, until the
+repository channel's `tag_prefix` names the package's tags. No proposal tool edits an existing channel, so ask the human to set it to the package's
+prefix (`ueberauth_apple-v`) after the package is accepted. Do not use `versions_override` instead.
+
 **Inline version events are package-global.** Pass `introduced` and `fixed` with full commit SHAs
 and a `note` explaining each boundary. A service channel's date boundaries are not among them
 (see above). If different channels genuinely need different versions beyond that, stop and

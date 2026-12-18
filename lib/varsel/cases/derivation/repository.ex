@@ -68,7 +68,8 @@ defmodule Varsel.Cases.Derivation.Repository do
     case Reachability.derive(package.repo_url, intros, fixes,
            comparator: Platform.for_package(package).kind,
            include_prereleases: package.include_prereleases,
-           explicit_versions: explicit
+           explicit_versions: explicit,
+           tag_prefix: tag_prefix(package)
          ) do
       {:ok, result} ->
         result
@@ -78,6 +79,13 @@ defmodule Varsel.Cases.Derivation.Repository do
           empty_reachability()
           | issues: ["cannot resolve versions: #{GitFailure.message(reason)}"]
         }
+    end
+  end
+
+  defp tag_prefix(package) do
+    case channel(package) do
+      %{tag_prefix: prefix} -> prefix
+      nil -> nil
     end
   end
 

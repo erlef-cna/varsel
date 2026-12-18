@@ -287,7 +287,9 @@ defmodule Varsel.Cases.PackageChannel do
 
       description """
       String prepended to every derived version, e.g. "v" for `v1.2.3` tags.
-      Nil or empty for bare versions.
+      Nil or empty for bare versions. On the repository channel it names the
+      package's tags instead: only the tags that start with it count, read as
+      the version after it, e.g. "ueberauth_apple-v" in a monorepo.
       """
 
       public? true

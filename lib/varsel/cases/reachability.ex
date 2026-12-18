@@ -103,7 +103,10 @@ defmodule Varsel.Cases.Reachability do
     * `repo_url` — the repository the commits live in.
     * `intros` / `fixes` — introducing / fixing commit SHAs.
     * `opts` — see `deduce/3` (`:comparator` required, `:include_prereleases`),
-      plus `:explicit_versions` (see below).
+      plus `:explicit_versions` (see below) and `:tag_prefix`. With a tag
+      prefix, only the tags that start with it count, and each is read as the
+      version after the prefix: `ueberauth_apple-v` reads
+      `ueberauth_apple-v0.6.1` as `0.6.1` and drops `ueberauth_google-v0.6.1`.
 
   ## Explicit versions
 
@@ -136,7 +139,11 @@ defmodule Varsel.Cases.Reachability do
   @spec derive(String.t(), [String.t()], [String.t()], keyword()) ::
           {:ok, result()} | {:error, term()}
   def derive(repo_url, intros, fixes, opts) do
+    {prefix, opts} = Keyword.pop(opts, :tag_prefix)
+    source = {repo_url, prefix}
+
     with {:ok, all_tags} <- GitBackend.all_tags(repo_url) do
+      all_tags = scope_tags(all_tags, prefix)
       kind = Keyword.fetch!(opts, :comparator)
 
       {explicit, unusable_explicit} =
@@ -146,15 +153,15 @@ defmodule Varsel.Cases.Reachability do
 
       opts = Keyword.delete(opts, :explicit_versions)
 
-      intro_tags = union_containing(repo_url, intros)
-      {fix_tags, pending} = fix_containment(repo_url, fixes)
+      intro_tags = union_containing(source, intros)
+      {fix_tags, pending} = fix_containment(source, fixes)
       descendants = descendants(repo_url, Enum.uniq(intros ++ fixes))
 
       derived_affected =
         intros
         |> Enum.map(fn intro ->
           closing = closing(descendants, intro, fixes)
-          MapSet.difference(tags_containing(repo_url, intro), union_containing(repo_url, closing))
+          MapSet.difference(tags_containing(source, intro), union_containing(source, closing))
         end)
         |> Enum.reduce(MapSet.new(), &MapSet.union/2)
 
@@ -176,7 +183,7 @@ defmodule Varsel.Cases.Reachability do
 
       fix_releases =
         for fix <- fixes do
-          repo_url |> tags_containing(fix) |> MapSet.filter(&VersionComparator.release?(kind, &1))
+          source |> tags_containing(fix) |> MapSet.filter(&VersionComparator.release?(kind, &1))
         end
 
       affected =
@@ -438,17 +445,17 @@ defmodule Varsel.Cases.Reachability do
 
   ## ------------------------------------------------------------ containment
 
-  defp union_containing(repo_url, shas) do
+  defp union_containing(source, shas) do
     Enum.reduce(shas, MapSet.new(), fn sha, acc ->
-      MapSet.union(acc, tags_containing(repo_url, sha))
+      MapSet.union(acc, tags_containing(source, sha))
     end)
   end
 
   # Fix tags, plus the fixes that reach no tag (unreleased / rebased -> pending).
-  defp fix_containment(repo_url, fixes) do
+  defp fix_containment(source, fixes) do
     {tags, pending} =
       Enum.reduce(fixes, {MapSet.new(), []}, fn sha, {tags, pending} ->
-        containing = tags_containing(repo_url, sha)
+        containing = tags_containing(source, sha)
 
         if MapSet.size(containing) == 0,
           do: {tags, [sha | pending]},
@@ -458,11 +465,19 @@ defmodule Varsel.Cases.Reachability do
     {tags, Enum.reverse(pending)}
   end
 
-  defp tags_containing(repo_url, sha) do
+  defp tags_containing({repo_url, prefix}, sha) do
     case GitBackend.tags_containing(repo_url, sha) do
-      {:ok, tags} -> MapSet.new(tags)
+      {:ok, tags} -> tags |> scope_tags(prefix) |> MapSet.new()
       {:error, _reason} -> MapSet.new()
     end
+  end
+
+  # A monorepo tags every package it holds. Its prefix picks this package's
+  # tags, which are then named by their version alone.
+  defp scope_tags(tags, prefix) when prefix in [nil, ""], do: tags
+
+  defp scope_tags(tags, prefix) do
+    for tag <- tags, String.starts_with?(tag, prefix), do: String.replace_prefix(tag, prefix, "")
   end
 
   ## ---------------------------------------------------------------- collapse
