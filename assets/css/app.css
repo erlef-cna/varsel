@@ -229,6 +229,40 @@
   background-color: color-mix(in oklch, var(--color-success) 16%, transparent);
 }
 
+/* --------------------------------------------------------- System messages */
+/* The strip under the site nav. The icon carries the kind's ink, the text
+   stays base-content on the tint. A collapsed message keeps its first line. */
+.system-message {
+  --system-message-hue: var(--color-info);
+  --system-message-ink: var(--info-ink);
+  background-color: color-mix(in oklab, var(--system-message-hue) 14%, var(--color-base-100));
+  border-bottom: 1px solid color-mix(in oklab, var(--system-message-hue) 35%, transparent);
+}
+
+.system-message-warning {
+  --system-message-hue: var(--color-warning);
+  --system-message-ink: var(--warning-ink);
+}
+
+.system-message-alert {
+  --system-message-hue: var(--color-error);
+  --system-message-ink: var(--error-ink);
+}
+
+.system-message-icon {
+  color: var(--system-message-ink);
+}
+
+.system-message[data-collapsed] .system-message-body {
+  max-height: 1.5rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, black 85%, transparent);
+}
+
+.system-message[data-collapsed] .system-message-toggle-icon {
+  rotate: 180deg;
+}
+
 /* ------------------------------------------------------ Severity chip tokens */
 /* Five-step CVSS-convention scale (none/low/medium/high/critical). Critical
    is the ONLY filled chip — weight, not hue, sets it apart, so the ranking

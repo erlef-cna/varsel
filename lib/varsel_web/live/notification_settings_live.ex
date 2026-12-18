@@ -86,6 +86,7 @@ defmodule VarselWeb.NotificationSettingsLive do
       flash={@flash}
       current_user={@current_user}
       current_path={@current_path}
+      system_messages={@system_messages}
       socket={@socket}
     >
       <.page_header>

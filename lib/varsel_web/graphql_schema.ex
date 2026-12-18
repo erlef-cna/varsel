@@ -13,8 +13,15 @@ defmodule VarselWeb.GraphqlSchema do
       Varsel.Cases,
       Varsel.CVE,
       Varsel.CWE,
-      Varsel.Predisclosure
+      Varsel.Predisclosure,
+      Varsel.SystemMessages
     ]
+
+  object :datetime_range do
+    description "A time range that holds its lower bound but not its upper bound."
+    field :lower, non_null(:datetime)
+    field :upper, non_null(:datetime)
+  end
 
   scalar :duration, description: "An ISO 8601 duration, e.g. P30D or PT12H." do
     serialize &Duration.to_iso8601/1

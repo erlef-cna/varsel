@@ -6,6 +6,7 @@
 
 <Layouts.app
   current_user={assigns[:current_user]}
+  system_messages={assigns[:system_messages] || []}
   current_path={assigns[:conn] && @conn.request_path}
 >
   <.error_page

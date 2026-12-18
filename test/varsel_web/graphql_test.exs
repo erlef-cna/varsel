@@ -9,6 +9,7 @@ defmodule VarselWeb.GraphqlTest do
   alias AshAuthentication.Oauth2Server.Jwt
   alias Plug.Conn.Unfetched
   alias Varsel.CVE.CveRecord
+  alias Varsel.SystemMessages.SystemMessage
 
   @year Date.utc_today().year
 
@@ -419,6 +420,44 @@ defmodule VarselWeb.GraphqlTest do
         |> post("/gql", %{"query" => "{ listPublishedCves { results { cveId } } }"})
 
       assert response(conn, 401)
+    end
+  end
+
+  describe "system messages" do
+    test "listCurrentSystemMessages returns the open messages to a user without a role", %{
+      conn: conn
+    } do
+      user = register_user("gql_message_reader")
+      now = DateTime.utc_now(:second)
+      lower = DateTime.shift(now, hour: -1)
+      upper = DateTime.shift(now, hour: 1)
+
+      Ash.Seed.seed!(SystemMessage, %{
+        body: "Maintenance tonight",
+        kind: :warning,
+        shown_during: %Ash.Range{lower: lower, upper: upper}
+      })
+
+      Ash.Seed.seed!(SystemMessage, %{
+        body: "Coming later",
+        shown_during: %Ash.Range{lower: upper, upper: DateTime.shift(upper, hour: 1)}
+      })
+
+      body =
+        conn
+        |> with_api_key(user)
+        |> gql("{ listCurrentSystemMessages { body kind shownDuring { lower upper } } }")
+
+      assert body["data"]["listCurrentSystemMessages"] == [
+               %{
+                 "body" => "Maintenance tonight",
+                 "kind" => "WARNING",
+                 "shownDuring" => %{
+                   "lower" => DateTime.to_iso8601(lower),
+                   "upper" => DateTime.to_iso8601(upper)
+                 }
+               }
+             ]
     end
   end
 end

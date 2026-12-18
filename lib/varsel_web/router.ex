@@ -41,6 +41,7 @@ defmodule VarselWeb.Router do
     # CORP for those JSON/feed responses so they stay fetchable cross-origin;
     # HTML pages keep the default same-site policy (content-type gated).
     plug PublicResource
+    plug VarselWeb.SystemMessagesAssign
   end
 
   # Auth pages (sign in / register / reset / confirm) use a bare, centered
@@ -172,7 +173,8 @@ defmodule VarselWeb.Router do
       on_mount: [
         {VarselWeb.LiveUserAuth, :live_user},
         {VarselWeb.LiveNotifications, :default},
-        {VarselWeb.LiveCurrentPath, :default}
+        {VarselWeb.LiveCurrentPath, :default},
+        {VarselWeb.SystemMessagesAssign, :default}
       ] do
       live "/cves", CveListLive, :index
       live "/cves/manage/:id", VarselEditLive, :edit
@@ -202,6 +204,8 @@ defmodule VarselWeb.Router do
       live "/users", UserManagementLive, :index
       live "/predisclosure-lists", PredisclosureListsLive, :index
       live "/predisclosure-lists/:id", PredisclosureListsLive, :show
+      live "/system-messages", SystemMessagesLive, :index
+      live "/system-messages/:id", SystemMessagesLive, :edit
       live "/settings/account", AccountSettingsLive, :index
       live "/settings/tokens", ApiKeySettingsLive, :index
       live "/settings/notifications", NotificationSettingsLive, :index
