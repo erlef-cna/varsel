@@ -98,9 +98,12 @@ member of a collaborating team, or an owner of the organization.
 
 ## Comments
 
-While a case is open, it reads the comments of its linked advisory every five
-minutes and shows them in its own discussion. GitHub does not serve
-confidential comments, so the advisory may hold more than the case shows.
+While a case is open, it reads its linked advisory and the advisory's comments
+every five minutes, and shows the comments in its own discussion. GitHub does
+not serve confidential comments, so the advisory may hold more than the case
+shows. When the advisory is closed or published while the case is in draft,
+review, or approved, everyone on the case is notified. Publishing the case
+marks the notice read.
 
 A comment written on the case can be posted on the advisory as well. It posts
 as you where your GitHub login can write there, and otherwise as the EEF CNA

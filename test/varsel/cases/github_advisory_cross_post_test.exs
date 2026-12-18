@@ -211,7 +211,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCrossPostTest do
     end
 
     defp poll!(link, poc) do
-      Cases.sync_github_advisory_comments!(
+      Cases.sync_github_advisory!(
         Ash.reload!(link, actor: poc),
         actor: Varsel.Service.github_comment_sync()
       )

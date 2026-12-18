@@ -10,11 +10,13 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
   A case has one advisory and an advisory one case. The copy is what the
   case's GitHub tab sets the case against (`diff`). It is read again on
   request, with the credential `Varsel.GitHub.Credentials` gives the person
-  asking, so a draft is visible here exactly when GitHub shows it to that
-  credential.
+  asking, so that request succeeds exactly when GitHub shows the advisory to
+  that credential.
 
-  While the case is open, `:sync_comments` reads the advisory's discussion
-  every five minutes and records what it finds as the case's own comments.
+  While the case is open, `:sync_from_github` reads the advisory and its
+  discussion every five minutes with the App's installation token. It stores
+  the advisory as the copy and records the discussion as the case's own
+  comments.
   """
 
   use Ash.Resource,
@@ -34,7 +36,8 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.Pull
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.Push
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.StoreAdvisory
-  alias Varsel.Cases.GitHubAdvisoryLink.Changes.SyncComments
+  alias Varsel.Cases.GitHubAdvisoryLink.Changes.SyncFromGitHub
+  alias Varsel.Cases.Signals
   alias Varsel.GitHub.Installation
   alias Varsel.GitHub.InstallationRepository
 
@@ -52,8 +55,8 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
 
   oban do
     triggers do
-      trigger :sync_comments do
-        action :sync_comments
+      trigger :sync_from_github do
+        action :sync_from_github
 
         # Only a case still being worked on, and only a link to a repository
         # advisory: a global database entry has no discussion to read.
@@ -63,9 +66,9 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
                   (is_nil(comments_polled_at) or comments_polled_at < ago(5, :minute))
               )
 
-        worker_module_name Varsel.Cases.GitHubAdvisoryLink.SyncCommentsWorker
-        scheduler_module_name Varsel.Cases.GitHubAdvisoryLink.SyncCommentsScheduler
-        queue :github_comments
+        worker_module_name Varsel.Cases.GitHubAdvisoryLink.SyncFromGitHubWorker
+        scheduler_module_name Varsel.Cases.GitHubAdvisoryLink.SyncFromGitHubScheduler
+        queue :github_advisory_sync
         max_attempts 3
         scheduler_cron "*/5 * * * *"
         worker_opts unique: [period: :infinity, states: :incomplete, keys: [:primary_key]]
@@ -155,11 +158,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
       change StoreAdvisory
     end
 
-    update :sync_comments do
+    update :sync_from_github do
       description """
-      Internal: reads the linked advisory's comments and records the ones the
-      case does not hold. Run on a schedule, with the App's installation
-      token on the advisory's repository.
+      Internal: reads the linked advisory again and stores it, and records the
+      comments on it that the case does not hold. Run on a schedule, with the
+      App's installation token on the advisory's repository.
       """
 
       public? false
@@ -167,7 +170,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
       accept []
       require_atomic? false
 
-      change SyncComments
+      change SyncFromGitHub
+
+      emit Signals, :github_advisory_concluded,
+        dynamic?: true,
+        description: "When the advisory moved to closed or published."
     end
 
     update :pull do
@@ -240,7 +247,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
   policies do
     bypass AshObanInteraction do
       authorize_if action_type(:read)
-      authorize_if action(:sync_comments)
+      authorize_if action(:sync_from_github)
     end
 
     policy action_type(:read) do
@@ -289,7 +296,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
       authorize_if expr(case.can_refresh_advisory(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
-    policy action(:sync_comments) do
+    policy action(:sync_from_github) do
       authorize_if AshObanInteraction
       authorize_if actor_attribute_equals(:system, :github_comment_sync)
     end

@@ -17,6 +17,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
   alias Varsel.Cases.Comment
   alias Varsel.Cases.GitHubAdvisoryLink
   alias Varsel.Fixtures
+  alias Varsel.Notifications.Notification
   alias Varsel.Test.GitHubApi
   alias Varsel.Test.GitHubApp
 
@@ -92,13 +93,13 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
   end
 
   defp unread_comment_notifications(user) do
-    Varsel.Notifications.Notification
+    Notification
     |> Ash.Query.filter(is_nil(read_at) and kind == :comment_posted)
     |> Ash.read!(actor: user)
   end
 
   defp poll!(link) do
-    Cases.sync_github_advisory_comments!(link, actor: Varsel.Service.github_comment_sync())
+    Cases.sync_github_advisory!(link, actor: Varsel.Service.github_comment_sync())
   end
 
   describe "the poll" do
@@ -214,7 +215,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
       link = link!(case_record, poc)
 
       assert {:error, _error} =
-               Cases.sync_github_advisory_comments(link,
+               Cases.sync_github_advisory(link,
                  actor: Varsel.Service.github_comment_sync()
                )
 
@@ -290,6 +291,117 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
 
       assert [] = unread_comment_notifications(author)
       assert [_notification] = unread_comment_notifications(other)
+    end
+  end
+
+  describe "the advisory's state" do
+    defp stub_advisory_state(state) do
+      GitHubApi.stub(fn conn ->
+        case Enum.reverse(conn.path_info) do
+          ["comments" | _rest] -> Req.Test.json(conn, [])
+          _advisory -> Req.Test.json(conn, Map.put(hex_advisory(), "state", state))
+        end
+      end)
+    end
+
+    defp advisory_notifications(user) do
+      Notification
+      |> Ash.Query.filter(kind in [:github_advisory_published, :github_advisory_closed])
+      |> Ash.read!(actor: user)
+      |> Enum.map(& &1.kind)
+    end
+
+    setup %{case: case_record, poc: poc} do
+      supporter = Fixtures.register_user("advisory_state_supporter", :supporter)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+
+      stub_advisory_state("draft")
+      %{supporter: supporter, link: link!(case_record, poc)}
+    end
+
+    for {state, kind} <- [published: :github_advisory_published, closed: :github_advisory_closed] do
+      test "a #{state} advisory is stored and tells the case's people", %{
+        link: link,
+        poc: poc,
+        supporter: supporter
+      } do
+        stub_advisory_state(to_string(unquote(state)))
+
+        assert %{state: unquote(state)} = poll!(link)
+        Oban.drain_queue(queue: :default)
+
+        assert advisory_notifications(supporter) == [unquote(kind)]
+        assert advisory_notifications(poc) == [unquote(kind)]
+      end
+    end
+
+    test "an advisory that stays published tells nobody again", %{
+      link: link,
+      supporter: supporter
+    } do
+      stub_advisory_state("published")
+
+      link |> poll!() |> poll!()
+      Oban.drain_queue(queue: :default)
+
+      assert advisory_notifications(supporter) == [:github_advisory_published]
+    end
+
+    test "publishing the case marks the notices read", %{
+      case: case_record,
+      link: link,
+      supporter: supporter
+    } do
+      stub_advisory_state("published")
+      poll!(link)
+      Oban.drain_queue(queue: :default)
+
+      Ash.Signals.Test.react_to_signal(
+        Varsel.Cases.Signals,
+        :case_published,
+        %{case_id: case_record.id},
+        only: Notification
+      )
+
+      Oban.drain_queue(queue: :default)
+
+      assert Varsel.Notifications.list_unread_github_advisory_concluded_notifications!(
+               case_record.id,
+               authorize?: false
+             ) == []
+
+      assert advisory_notifications(supporter) == [:github_advisory_published]
+    end
+
+    test "a closed case is not told", %{
+      case: case_record,
+      link: link,
+      poc: poc,
+      supporter: supporter
+    } do
+      Cases.close_case!(case_record, actor: poc)
+      stub_advisory_state("published")
+
+      poll!(Ash.reload!(link, actor: poc))
+      Oban.drain_queue(queue: :default)
+
+      assert advisory_notifications(supporter) == []
+    end
+
+    test "a failed read keeps the stored copy and still reads the comments", %{
+      case: case_record,
+      link: link,
+      poc: poc
+    } do
+      GitHubApi.stub(fn conn ->
+        case Enum.reverse(conn.path_info) do
+          ["comments" | _rest] -> Req.Test.json(conn, [comment(1, "Still arrives", "octocat")])
+          _advisory -> conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"message" => "nope"})
+        end
+      end)
+
+      assert %{state: :draft} = poll!(link)
+      assert [%{body: "Still arrives"}] = comments(case_record, poc)
     end
   end
 
@@ -416,7 +528,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
       stub_comments([comment(1, "Scheduled", "octocat")])
 
       link!(case_record, poc)
-      AshOban.Test.schedule_and_run_triggers({GitHubAdvisoryLink, :sync_comments})
+      AshOban.Test.schedule_and_run_triggers({GitHubAdvisoryLink, :sync_from_github})
 
       assert [recorded] = comments(case_record, poc)
       assert recorded.github_comment_id == 1
@@ -428,7 +540,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
       link!(case_record, poc)
       Cases.close_case!(case_record, %{closed_reason: "duplicate"}, actor: poc)
 
-      AshOban.Test.schedule_and_run_triggers({GitHubAdvisoryLink, :sync_comments})
+      AshOban.Test.schedule_and_run_triggers({GitHubAdvisoryLink, :sync_from_github})
 
       assert comments(case_record, poc) == []
     end
@@ -439,7 +551,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
       poll!(link!(case_record, poc))
       assert_received {:comments_request, _params, _headers}
 
-      AshOban.Test.schedule_and_run_triggers({GitHubAdvisoryLink, :sync_comments})
+      AshOban.Test.schedule_and_run_triggers({GitHubAdvisoryLink, :sync_from_github})
 
       refute_received {:comments_request, _params, _headers}
     end
@@ -451,7 +563,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCommentSyncTest do
 
       link = link!(case_record, poc)
 
-      assert {:error, %Forbidden{}} = Cases.sync_github_advisory_comments(link, actor: poc)
+      assert {:error, %Forbidden{}} = Cases.sync_github_advisory(link, actor: poc)
     end
 
     test "a POC may not name a comment's author by hand", %{case: case_record, poc: poc} do

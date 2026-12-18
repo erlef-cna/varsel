@@ -274,7 +274,7 @@ flowchart LR
   jobs -- publish, import --> mitre
   jobs -- advisories --> github
   commenter -- comments, read by the poll --> github
-  github -- comment poll --> jobs
+  github -- advisory poll --> jobs
   jobs -- mail --> smtp
   jobs -- git fetch --> repohost
 ```
@@ -540,10 +540,10 @@ claims:
 - **An installation token**, stored on its installation's row and encrypted
   with the Cloak vault. It is minted without narrowing, so it covers every
   repository of its installation with all the App's permissions. A POC, the
-  public-read path and the advisory comment poll may get one. The home
+  public-read path and the advisory poll may get one. The home
   organization's token serves the global advisory database, handle lookups
   and the OTP versions table. An installation's token lists its
-  repositories (`installation.ex`, `sync_comments.ex`).
+  repositories (`installation.ex`, `sync_from_github.ex`).
 - **A person's App user token**, stored at their GitHub sign-in and encrypted
   with the same vault. It reaches only what both the person and the App can
   reach. It expires after eight hours, and the refresh token stored with it
@@ -634,7 +634,7 @@ alone.
 | `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | Yes: same | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report. A later hex sign-in with it makes that account the reporter. hex.pm asserts that these people are real and their addresses verified. We store the assertion, not a verified fact (§7) |
 | `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | Yes: whoever holds a configured signing key | Clears `email` on every hex.pm invite matching either, which cancels an invite email not yet sent. Nothing else is written and nothing is returned. A key holder can blank any hex.pm-named person's address and learns nothing (§10 item 10) |
 | `Comment.post` | the mentions in `body` (`[@name](mention:<id>)`) | resource name | Yes: POC / assigned user, naming any account id | Name who gets a `:mentioned` notification. Only a POC or a user assigned to the case is notified, so a mention tells no one outside the case that it exists. The notification is content-free like every other (`fan_out.ex`, `mentions.ex`) |
-| GitHub comment poll (`Comment.sync_from_github`) | the body, author login and URL of each comment on a linked advisory | data | Yes: whoever may comment on that advisory at GitHub, who need not have an account here | Stored as a case comment, length-bound (`P-BOUNDS`), and rendered through the comment sink of §6a. A new or changed comment raises a content-free notification to the case's people (`sync_comments.ex`) |
+| GitHub comment poll (`Comment.sync_from_github`) | the body, author login and URL of each comment on a linked advisory | data | Yes: whoever may comment on that advisory at GitHub, who need not have an account here | Stored as a case comment, length-bound (`P-BOUNDS`), and rendered through the comment sink of §6a. A new or changed comment raises a content-free notification to the case's people (`sync_from_github.ex`) |
 | `Case.grant_access` / `CaseInvite.invite` | `email` | data | Yes: POC / assigned supporter only | One outbound invite email to that address. The address is accepted only when the handle's provider lists no address for the account, and refused when it lists a different one. One email per address per case (`resolve_contact.ex`) |
 | `AffectedPackage` create/update | `repo_url` | resource name | Yes: POC / assigned supporter only. Constrained to `https://` and a publicly resolving host (`P-EGRESS`) | `Exgit.clone(repo_url)` → outbound https git egress to a public host (§4, `D-PUBLIC-HOST`) |
 | `AffectedPackage` create/update | the repository *contents* at that `repo_url` | data + size | Yes: whoever runs that host, who need not hold a role here (§7) | Commit graph fetched and walked in memory, bounded per derivation (`P-BOUNDS`). Parsed by `exgit` (§6b). The repository's release tags decide the affected versions that the case renders into the published CVE and OSV record (`reachability.ex`) |

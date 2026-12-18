@@ -616,7 +616,7 @@ defmodule Varsel.Cases do
       define :push_github_advisory, action: :push, args: [:fields]
       define :add_github_advisory_collaborator, action: :add_collaborator, args: [:user_id]
       define :unlink_github_advisory, action: :unlink
-      define :sync_github_advisory_comments, action: :sync_comments
+      define :sync_github_advisory, action: :sync_from_github
     end
 
     resource GitHubManualRequest do

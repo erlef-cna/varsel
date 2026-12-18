@@ -2,17 +2,20 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.SyncComments do
+defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.SyncFromGitHub do
   @moduledoc """
-  Reads the comments on the linked advisory and records the ones the case
-  does not hold, then stamps `comments_polled_at`.
+  Reads the linked advisory again and stores it, then reads its comments and
+  records the ones the case does not hold, and stamps `comments_polled_at`.
 
-  The read asks GitHub only for what changed since the last poll, and runs
-  with the App's installation token on the advisory's repository. No person
-  is asking, so `Varsel.GitHub.Credentials` has no personal token to prefer
-  and takes no part: the installation is looked up and its token minted
-  directly. Where the App is not installed, there is no token and the poll
-  records nothing.
+  When the advisory moved to closed or published, it emits
+  `:github_advisory_concluded`.
+
+  The comment read asks GitHub only for what changed since the last poll.
+  Both reads run with the App's installation token on the advisory's
+  repository. No person is asking, so `Varsel.GitHub.Credentials` has no
+  personal token to prefer and takes no part: the installation is looked up
+  and its token minted directly. Where the App is not installed, there is no
+  token and the poll reads nothing.
 
   GitHub answers an empty list to a caller who may see the advisory but not
   its discussion, so an empty answer stamps the poll without concluding the
@@ -27,11 +30,15 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.SyncComments do
   alias Ash.Changeset
   alias Ash.Error.Unknown.UnknownError
   alias Varsel.Cases
+  alias Varsel.Cases.GitHubAdvisoryLink.Changes.StoreAdvisory
+  alias Varsel.Cases.Signals
   alias Varsel.GitHub
   alias Varsel.GitHub.Advisories
   alias Varsel.Service
 
   require Logger
+
+  @concluded [:closed, :published]
 
   @impl Ash.Resource.Change
   def change(changeset, _opts, context) do
@@ -41,8 +48,27 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.SyncComments do
 
     changeset
     |> Changeset.force_change_attribute(:comments_polled_at, DateTime.utc_now())
+    |> Changeset.before_action(&refresh/1)
     |> Changeset.after_action(&record(&1, &2, since, context))
+    |> Changeset.after_action(&announce/2)
   end
+
+  # A failed read keeps the stored copy: the comments are still worth reading.
+  defp refresh(%{data: %{owner: owner, repo: repo} = link} = changeset) when is_binary(owner) and is_binary(repo) do
+    with {:ok, token} <- token(link),
+         {:ok, advisory} <- Advisories.fetch(owner, repo, link.ghsa_id, token: token) do
+      StoreAdvisory.put(changeset, advisory)
+    else
+      :none ->
+        changeset
+
+      other ->
+        Logger.info("Could not read #{link.ghsa_id} from GitHub: #{inspect(other)}")
+        changeset
+    end
+  end
+
+  defp refresh(changeset), do: changeset
 
   defp record(_changeset, %{owner: owner, repo: repo} = link, since, context) when is_binary(owner) and is_binary(repo) do
     case token(link) do
@@ -52,6 +78,18 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.SyncComments do
   end
 
   defp record(_changeset, link, _since, _context), do: {:ok, link}
+
+  defp announce(%{data: %{state: previous}} = changeset, %{state: current} = link)
+       when previous not in @concluded and current in @concluded do
+    with :ok <-
+           Ash.Signals.emit(changeset, Signals, :github_advisory_concluded, %{
+             case_id: link.case_id,
+             state: current
+           }),
+         do: {:ok, link}
+  end
+
+  defp announce(_changeset, link), do: {:ok, link}
 
   defp read(link, token, since, context) do
     case Advisories.list_comments(link.owner, link.repo, link.ghsa_id,
@@ -82,7 +120,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLink.Changes.SyncComments do
         :none
 
       {:error, error} ->
-        Logger.info("No installation token to read the comments of #{link.ghsa_id}: #{inspect(error)}")
+        Logger.info("No installation token to read #{link.ghsa_id}: #{inspect(error)}")
 
         :none
     end
