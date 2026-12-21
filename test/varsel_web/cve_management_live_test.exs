@@ -47,6 +47,8 @@ defmodule VarselWeb.VarselLiveTest do
     |> AuthPlug.store_in_session(user)
   end
 
+  defp open_drafts(lv), do: lv |> element(~s{#draft-panel button}, "Show IDs ▾") |> render_click()
+
   defp reserved_record(cve_id) do
     reservation_json = %{
       "cve_id" => cve_id,
@@ -114,25 +116,25 @@ defmodule VarselWeb.VarselLiveTest do
     refute has_element?(lv, "#pool-ids")
   end
 
-  test "filters the records table by state", %{conn: conn} do
+  test "drafts sit in their own collapsed panel below the published table", %{conn: conn} do
     poc = register("poc", :poc)
     published_record("CVE-#{@year}-1002", "Published thing")
 
-    "CVE-#{@year}-1003"
-    |> reserved_record()
-    |> Ash.update!(%{}, action: :assign, authorize?: false)
+    draft =
+      "CVE-#{@year}-1003"
+      |> reserved_record()
+      |> Ash.update!(%{}, action: :assign, authorize?: false)
 
-    {:ok, lv, html} = conn |> log_in(poc) |> live(~p"/cves")
+    {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cves")
 
-    assert html =~ "Published thing"
-    assert html =~ "CVE-#{@year}-1003"
+    assert has_element?(lv, "tbody td", "Published thing")
+    refute has_element?(lv, "tbody td", "CVE-#{@year}-1003")
+    refute has_element?(lv, "#draft-ids")
+    assert has_element?(lv, "#draft-panel", "CVE-#{@year}-1003")
+    assert has_element?(lv, "#draft-panel", "oldest")
 
-    html = lv |> element("button[phx-value-filter=draft]") |> render_click()
-    refute html =~ "Published thing"
-    assert html =~ "CVE-#{@year}-1003"
-
-    html = lv |> element("button[phx-value-filter=all]") |> render_click()
-    assert html =~ "Published thing"
+    open_drafts(lv)
+    assert has_element?(lv, "#draft-#{draft.id}", "CVE-#{@year}-1003")
   end
 
   test "searches records by CVE ID or title", %{conn: conn} do
@@ -193,7 +195,8 @@ defmodule VarselWeb.VarselLiveTest do
     lv |> element("button", "Reserve a new one") |> render_click()
 
     assert Ash.get!(CveRecord, record.id, authorize?: false).state == :draft
-    assert has_element?(lv, "tbody td", "Draft")
+    open_drafts(lv)
+    assert has_element?(lv, "#draft-#{record.id}", "Draft")
   end
 
   test "'Reserve a new one' with an empty pool flashes an error", %{conn: conn} do
@@ -326,9 +329,10 @@ defmodule VarselWeb.VarselLiveTest do
 
     html = render(lv)
     assert html =~ "Released CVE-#{@year}-1013"
-    # It rejoins the records table as a draft rather than the reserved pool.
+    # It joins the drafts rather than the reserved pool.
     refute html =~ ~s(id="withheld-panel")
-    assert has_element?(lv, "tbody td", "Draft")
+    open_drafts(lv)
+    assert has_element?(lv, "#draft-#{record.id}", "Draft")
   end
 
   test "a withheld ID can be discarded from its panel", %{conn: conn} do
@@ -376,6 +380,7 @@ defmodule VarselWeb.VarselLiveTest do
       |> Ash.update!(%{}, action: :assign, authorize?: false)
 
     {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cves")
+    open_drafts(lv)
 
     lv
     |> element(
@@ -399,11 +404,12 @@ defmodule VarselWeb.VarselLiveTest do
 
     {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cves")
 
-    assert has_element?(lv, "tbody td", "Draft")
+    open_drafts(lv)
+    assert has_element?(lv, "#draft-#{record.id}", "Draft")
     refute has_element?(lv, ~s{button[phx-click="return_to_pool"]})
   end
 
-  test "a draft row is rejectable inline from the records table", %{conn: conn} do
+  test "a draft row is rejectable inline from the draft panel", %{conn: conn} do
     poc = register("poc", :poc)
 
     record =
@@ -420,6 +426,7 @@ defmodule VarselWeb.VarselLiveTest do
     end)
 
     {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cves")
+    open_drafts(lv)
 
     lv
     |> element(~s{button[phx-click="reject_prompt"][phx-value-id="#{record.id}"]})
@@ -456,6 +463,7 @@ defmodule VarselWeb.VarselLiveTest do
     end)
 
     {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cves")
+    open_drafts(lv)
 
     lv
     |> element(~s{button[phx-click="reject_prompt"][phx-value-id="#{record.id}"]})

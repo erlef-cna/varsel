@@ -9,10 +9,11 @@ defmodule VarselWeb.CveListLive do
   Visitors (and non-POC users) get the public list of published CVEs with
   full-text search, paginated; the `:list_all` read policy scopes them to
   published records. POCs get the management console on top: the header band
-  with pool sync/reserve actions, a reserved-pool summary panel above the
-  table (collapsible, with per-ID inline withhold and reject), the paginated
-  table of every active record (draft, publishing, published, pending_update),
-  and action-free withheld- and rejected-IDs summary panels below it. Editing
+  with pool sync/reserve actions, the paginated table of published records,
+  and below it collapsible summary panels: the reserved pool (with per-ID
+  inline withhold and reject), the records on their way to publication
+  (draft, publishing, pending_update, with their row actions), and the
+  withheld and rejected IDs. Editing
   a record's JSON lives on `VarselWeb.VarselEditLive`.
   """
   use VarselWeb, :live_view
@@ -29,10 +30,11 @@ defmodule VarselWeb.CveListLive do
 
   require Ash.Query
 
-  # The states the records table lists (reserved, withheld and rejected
-  # records live in their own summary panels) — also the table's filter-scope
-  # order.
-  @table_states [:draft, :publishing, :published, :pending_update]
+  # The records table lists what has been issued. Records on their way there,
+  # and the pool's reserved, withheld and rejected IDs, live in summary panels
+  # below it.
+  @table_states [:published]
+  @draft_states [:draft, :publishing, :pending_update]
 
   @adoptable_states CveRecordAdoptable.adoptable_states()
 
@@ -54,9 +56,8 @@ defmodule VarselWeb.CveListLive do
         may_adopt?: Ash.can?({Cases.Case, :adopt_cve_record}, socket.assigns.current_user),
         mitre_sync: :idle,
         query: "",
-        filter: "all",
-        record_counts: %{},
         pool_open?: false,
+        drafts_open?: false,
         withheld_open?: false,
         rejected_open?: false,
         confirming_reject_id: nil,
@@ -65,7 +66,12 @@ defmodule VarselWeb.CveListLive do
 
     socket =
       if console?,
-        do: socket |> keep_pool_live() |> keep_withheld_live() |> keep_rejected_live(),
+        do:
+          socket
+          |> keep_pool_live()
+          |> keep_drafts_live()
+          |> keep_withheld_live()
+          |> keep_rejected_live(),
         else: socket
 
     {:ok, socket}
@@ -87,37 +93,16 @@ defmodule VarselWeb.CveListLive do
     end
   end
 
-  # (Re)binds the paginated record page to the current filter/search. On a
-  # narrowing change the subscription is torn down first so keep_live can
-  # re-subscribe without stacking duplicate PubSub deliveries.
+  # (Re)binds the paginated record page to the current search. On a narrowing
+  # change the subscription is torn down first so keep_live can re-subscribe
+  # without stacking duplicate PubSub deliveries.
   defp keep_records_live(socket) do
     socket.endpoint.unsubscribe("cve_record:all")
 
-    opts = [subscribe: "cve_record:all", results: :lose]
-
-    opts =
-      if socket.assigns.console?,
-        do: Keyword.put(opts, :after_fetch, &assign_record_counts/2),
-        else: opts
-
-    keep_live(socket, :cve_records, &list_cve_records/2, opts)
-  end
-
-  # The filter counts always cover the whole table set, independent of the
-  # current filter/search.
-  defp assign_record_counts(_page, socket) do
-    counts =
-      [
-        actor: socket.assigns.current_user,
-        query:
-          CveRecord
-          |> Ash.Query.filter(state in ^@table_states)
-          |> Ash.Query.select([:state])
-      ]
-      |> CVE.list_all_cve_records!()
-      |> Enum.frequencies_by(& &1.state)
-
-    assign(socket, :record_counts, counts)
+    keep_live(socket, :cve_records, &list_cve_records/2,
+      subscribe: "cve_record:all",
+      results: :lose
+    )
   end
 
   # The reserved pool is its own live-kept, unpaginated collection — the
@@ -136,6 +121,25 @@ defmodule VarselWeb.CveListLive do
         |> Ash.Query.load([:cve_id, :reserved_at])
         |> Ash.Query.sort(reserved_at: :asc)
         |> Ash.Query.select([:id, :state, :version])
+    )
+  end
+
+  # Records on their way to publication: still a draft, sent to MITRE, or a
+  # published record with an update not yet pushed. Each keeps its row
+  # actions in the panel.
+  defp keep_drafts_live(socket) do
+    keep_live(socket, :drafts, &list_drafts/1, subscribe: "cve_record:all", results: :lose)
+  end
+
+  defp list_drafts(socket) do
+    CVE.list_all_cve_records!(
+      actor: socket.assigns.current_user,
+      query:
+        CveRecord
+        |> Ash.Query.filter(state in ^@draft_states)
+        |> Ash.Query.load(record_loads(socket.assigns.current_user, [:cve_id, :title, :reserved_at]))
+        |> Ash.Query.sort(reserved_at: :asc)
+        |> Ash.Query.select([:id, :state, :version, :upstream])
     )
   end
 
@@ -220,6 +224,10 @@ defmodule VarselWeb.CveListLive do
      )}
   end
 
+  def handle_event("toggle_drafts", _params, socket) do
+    {:noreply, assign(socket, drafts_open?: not socket.assigns.drafts_open?, confirming_reject_id: nil)}
+  end
+
   def handle_event("toggle_withheld", _params, socket) do
     {:noreply, assign(socket, withheld_open?: not socket.assigns.withheld_open?, confirming_reject_id: nil)}
   end
@@ -276,7 +284,7 @@ defmodule VarselWeb.CveListLive do
 
   def handle_event("return_to_pool", %{"id" => record_id}, socket) do
     actor = socket.assigns.current_user
-    record = Enum.find(socket.assigns.cve_records.results, &(&1.id == record_id))
+    record = Enum.find(socket.assigns.drafts, &(&1.id == record_id))
 
     socket =
       case CVE.release_cve_record(record, %{}, actor: actor) do
@@ -310,15 +318,16 @@ defmodule VarselWeb.CveListLive do
     {:noreply, assign(socket, :confirming_reject_id, nil)}
   end
 
-  # The pool confirm clicks through with phx-value-id; the table confirm
-  # submits its P4 reason form, whose hidden field is "record_id" (an input
-  # named "id" would override the form element's DOM id).
+  # The pool confirm clicks through with phx-value-id; the table and draft
+  # confirms submit their P4 reason form, whose hidden field is "record_id"
+  # (an input named "id" would override the form element's DOM id).
   def handle_event("reject", params, socket) do
     actor = socket.assigns.current_user
     record_id = params["id"] || params["record_id"]
 
     record =
       Enum.find(socket.assigns.pool, &(&1.id == record_id)) ||
+        Enum.find(socket.assigns.drafts, &(&1.id == record_id)) ||
         Enum.find(socket.assigns.withheld, &(&1.id == record_id)) ||
         Enum.find(socket.assigns.cve_records.results, &(&1.id == record_id))
 
@@ -334,13 +343,6 @@ defmodule VarselWeb.CveListLive do
       end
 
     {:noreply, socket}
-  end
-
-  def handle_event("filter", %{"filter" => filter}, socket) do
-    {:noreply,
-     socket
-     |> assign(filter: filter)
-     |> push_patch(to: records_path(0, socket.assigns.query))}
   end
 
   def handle_event("search", %{"query" => query}, socket) do
@@ -429,7 +431,7 @@ defmodule VarselWeb.CveListLive do
   defp list_cve_records(socket, page_opts) do
     CVE.list_all_cve_records!(
       actor: socket.assigns.current_user,
-      query: records_query(socket.assigns.filter, socket.assigns.query, socket.assigns.current_user),
+      query: records_query(socket.assigns.query, socket.assigns.current_user),
       page: page_opts || socket.assigns.page_opts
     )
   end
@@ -458,32 +460,20 @@ defmodule VarselWeb.CveListLive do
     end
   end
 
-  # Every active record — including :draft, which stays listed (and
-  # editable) here as the manual escape hatch alongside the /cases flow.
-  # Reserved and rejected records live in their own summary panels.
-  defp records_query(filter, query, actor) do
-    base_loads = [:purls, :cvss, :title]
-
-    # The case a record backs is only loadable by someone who may read cases;
-    # for everyone else the row stands on its own.
-    loads =
-      if Ash.can?({Varsel.Cases.Case, :read}, actor),
-        do: [:case | base_loads],
-        else: base_loads
-
+  defp records_query(query, actor) do
     CveRecord
-    |> Ash.Query.load(loads)
+    |> Ash.Query.load(record_loads(actor, [:purls, :cvss, :title]))
     |> Ash.Query.filter(state in ^@table_states)
     |> Ash.Query.select([:id, :state, :version, :upstream])
-    |> filter_state(filter)
     |> filter_search(query)
   end
 
-  defp filter_state(base, "all"), do: base
-
-  defp filter_state(base, filter) do
-    state = Enum.find(@table_states, &(to_string(&1) == filter)) || :none
-    Ash.Query.filter(base, state == ^state)
+  # The case a record backs is only loadable by someone who may read cases;
+  # for everyone else the row stands on its own.
+  defp record_loads(actor, loads) do
+    if Ash.can?({Varsel.Cases.Case, :read}, actor),
+      do: [:case | loads],
+      else: loads
   end
 
   # ID/title substring match plus the full-text search over the published
@@ -520,8 +510,6 @@ defmodule VarselWeb.CveListLive do
   defp default_reject_reason(%{state: :reserved}), do: "Rejected from the reserved pool"
   defp default_reject_reason(%{state: :withheld}), do: "Discarded while withheld from the pool"
   defp default_reject_reason(_record), do: "Rejected before publication"
-
-  defp table_states, do: @table_states
 
   # The edit page writes through whichever action the record's state allows —
   # `:request_publish` for a draft, `:update` once published — so offering the
@@ -631,31 +619,7 @@ defmodule VarselWeb.CveListLive do
       </.page_header>
 
       <.page_container>
-        <.pool_panel
-          :if={@console?}
-          pool={@pool}
-          open?={@pool_open?}
-          confirming_reject_id={@confirming_reject_id}
-          withholding_id={@withholding_id}
-          current_user={@current_user}
-        />
-
         <.list_card>
-          <:tabs :if={@console?}>
-            <.scope_button
-              active={@filter}
-              value="all"
-              label="All"
-              count={@record_counts |> Map.values() |> Enum.sum()}
-            />
-            <.scope_button
-              :for={state <- table_states()}
-              active={@filter}
-              value={to_string(state)}
-              label={Phoenix.Naming.humanize(state)}
-              count={Map.get(@record_counts, state, 0)}
-            />
-          </:tabs>
           <:note :if={@console? and String.trim(@query) != ""}>
             <span class="font-semibold text-info tabular-nums">
               {match_summary(@cve_records.count, @query)}
@@ -682,10 +646,13 @@ defmodule VarselWeb.CveListLive do
                 </tr>
               </thead>
               <tbody>
+                <%!-- On the public list the title's link stretches over the
+                      row, so a click anywhere on it is a real link click and
+                      Cmd-click opens a tab. The package links sit above it. --%>
                 <tr
                   :for={record <- @cve_records.results}
-                  class={["group hover:bg-base-300/40", not @console? && "cursor-pointer"]}
-                  phx-click={not @console? && JS.navigate(~p"/cves/#{record.cve_id <> ".html"}")}
+                  id={"cve-row-#{record.id}"}
+                  class={["group hover:bg-base-300/40", not @console? && "relative"]}
                 >
                   <td class="font-mono text-xs whitespace-nowrap text-base-content/60">
                     {record.cve_id || "—"}
@@ -699,28 +666,19 @@ defmodule VarselWeb.CveListLive do
                   </td>
                   <td>
                     <.link
-                      :if={record.state == :published and @console?}
                       href={~p"/cves/#{record.cve_id <> ".html"}"}
-                      class="link link-hover font-semibold"
+                      class={[
+                        "font-semibold",
+                        if(@console?,
+                          do: "link link-hover",
+                          else: "group-hover:text-primary after:absolute after:inset-0"
+                        )
+                      ]}
                     >
                       {record.title || record.cve_id}
                     </.link>
-                    <.link
-                      :if={not @console? and record.state == :published}
-                      href={~p"/cves/#{record.cve_id <> ".html"}"}
-                      phx-click={%JS{}}
-                      class="font-semibold group-hover:text-primary"
-                    >
-                      {record.title || record.cve_id}
-                    </.link>
-                    <span
-                      :if={@console? and record.state != :published}
-                      class={record.state == :publishing && "font-semibold"}
-                    >
-                      {record.title || "—"}
-                    </span>
                   </td>
-                  <td phx-click={%JS{}}>
+                  <td class="[&_a]:relative [&_a]:z-10">
                     <div :for={purl <- record.purls || []} class="text-xs break-all">
                       <.package_display_name purl={purl} link={true} />
                     </div>
@@ -744,16 +702,6 @@ defmodule VarselWeb.CveListLive do
                         Edit
                       </.link>
                       <button
-                        :if={releasable?(@current_user, record)}
-                        type="button"
-                        class="text-xs font-semibold text-base-content/60"
-                        title="Return to pool"
-                        phx-click="return_to_pool"
-                        phx-value-id={record.id}
-                      >
-                        Release
-                      </button>
-                      <button
                         :if={
                           CVE.can_reject_cve_record?(@current_user, record) and
                             @confirming_reject_id != record.id
@@ -768,36 +716,11 @@ defmodule VarselWeb.CveListLive do
                     </div>
                     <%!-- Floating confirm: anchored to the cell so narrow
                           action columns never clip the consequence line. --%>
-                    <form
+                    <.reject_reason_form
                       :if={@confirming_reject_id == record.id}
-                      phx-submit="reject"
-                      phx-click-away="reject_cancel"
-                      phx-window-keydown="reject_cancel"
-                      phx-key="escape"
-                      class="absolute right-0 top-1/2 -translate-y-1/2 z-10 flex w-[min(26rem,calc(100vw-3rem))] flex-wrap items-center justify-end gap-2 rounded-md border border-error/30 bg-base-200 px-3 py-2 shadow-lg"
-                    >
-                      <input type="hidden" name="record_id" value={record.id} />
-                      <span class="text-xs text-base-content/60 basis-full text-right">
-                        reject at MITRE? can't be reused — the reason becomes part of the record
-                      </span>
-                      <input
-                        type="text"
-                        name="reason"
-                        value={default_reject_reason(record)}
-                        autofocus
-                        class="input input-xs flex-1 min-w-56 border-error/30"
-                      />
-                      <button type="submit" class="btn btn-error btn-xs">
-                        Reject
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-ghost btn-xs border border-base-300"
-                        phx-click="reject_cancel"
-                      >
-                        Cancel
-                      </button>
-                    </form>
+                      record={record}
+                      class="absolute right-0 top-1/2 -translate-y-1/2 z-10 w-[min(26rem,calc(100vw-3rem))] justify-end shadow-lg"
+                    />
                   </td>
                 </tr>
               </tbody>
@@ -816,6 +739,24 @@ defmodule VarselWeb.CveListLive do
             />
           </:footer>
         </.list_card>
+
+        <.pool_panel
+          :if={@console?}
+          pool={@pool}
+          open?={@pool_open?}
+          confirming_reject_id={@confirming_reject_id}
+          withholding_id={@withholding_id}
+          current_user={@current_user}
+        />
+
+        <.draft_panel
+          :if={@console?}
+          drafts={@drafts}
+          open?={@drafts_open?}
+          confirming_reject_id={@confirming_reject_id}
+          may_adopt?={@may_adopt?}
+          current_user={@current_user}
+        />
 
         <.withheld_panel
           :if={@console?}
@@ -838,20 +779,129 @@ defmodule VarselWeb.CveListLive do
     """
   end
 
-  attr :active, :string, required: true
-  attr :value, :string, required: true
-  attr :label, :string, required: true
-  attr :count, :integer, required: true
+  attr :record, :any, required: true
+  attr :class, :any, default: nil
 
-  # A scope is a filter, not a resort: the table narrows in place, so the
-  # scope lives in the view rather than the URL and this is a button.
-  defp scope_button(assigns) do
-    assigns = assign(assigns, :active?, assigns.active == assigns.value)
+  # P4: the reason input arrives prefilled with the fixed copy it replaces.
+  defp reject_reason_form(assigns) do
+    ~H"""
+    <form
+      phx-submit="reject"
+      phx-click-away="reject_cancel"
+      phx-window-keydown="reject_cancel"
+      phx-key="escape"
+      class={[
+        "flex flex-wrap items-center gap-2 rounded-md border border-error/30 bg-base-200 px-3 py-2",
+        @class
+      ]}
+    >
+      <input type="hidden" name="record_id" value={@record.id} />
+      <span class="text-xs text-base-content/60 basis-full text-right">
+        reject at MITRE? can't be reused — the reason becomes part of the record
+      </span>
+      <input
+        type="text"
+        name="reason"
+        value={default_reject_reason(@record)}
+        autofocus
+        class="input input-xs flex-1 min-w-56 border-error/30"
+      />
+      <button type="submit" class="btn btn-error btn-xs">
+        Reject
+      </button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-xs border border-base-300"
+        phx-click="reject_cancel"
+      >
+        Cancel
+      </button>
+    </form>
+    """
+  end
+
+  attr :drafts, :list, required: true
+  attr :open?, :boolean, required: true
+  attr :confirming_reject_id, :string, default: nil
+  attr :may_adopt?, :boolean, required: true
+  attr :current_user, :any, required: true
+
+  # Records still on their way to publication, with the actions the table
+  # gave them: edit, return to the pool, reject, and the case affordance.
+  defp draft_panel(assigns) do
+    drafts = assigns.drafts
+
+    assigns =
+      assign(assigns,
+        count: length(drafts),
+        id_range: drafts |> Enum.sort_by(& &1.cve_id) |> pool_id_range(),
+        oldest: List.first(drafts)
+      )
 
     ~H"""
-    <button type="button" phx-click="filter" phx-value-filter={@value}>
-      <.scope_tab active?={@active?} label={@label} count={@count} />
-    </button>
+    <.summary_panel
+      :if={@count > 0}
+      id="draft-panel"
+      label="Draft"
+      dot="bg-warning"
+      count={@count}
+      open?={@open?}
+      toggle="toggle_drafts"
+      records_id="draft-ids"
+      class="mt-4"
+    >
+      <:fact :if={@id_range} label="span" value={@id_range} mono?={true} />
+      <:fact
+        :if={@oldest && @oldest.reserved_at}
+        label="oldest"
+        value={"#{format_date(@oldest.reserved_at)} · #{pool_age_days(@oldest.reserved_at)} d"}
+      />
+      <div
+        :for={record <- @drafts}
+        id={"draft-#{record.id}"}
+        class="sm:col-span-2 grid grid-cols-[10rem_minmax(0,1fr)_9rem_10rem] items-center gap-3 py-1 text-sm"
+      >
+        <span class="font-mono text-xs text-base-content/60">{record.cve_id}</span>
+        <span class="truncate">{record.title || "—"}</span>
+        <.record_state_cell record={record} may_adopt?={@may_adopt?} />
+        <div
+          :if={@confirming_reject_id != record.id}
+          class="flex items-center justify-end gap-3"
+        >
+          <.link
+            :if={editable?(@current_user, record)}
+            navigate={~p"/cves/manage/#{record.id}"}
+            class="link link-hover text-primary text-sm font-medium"
+          >
+            Edit
+          </.link>
+          <button
+            :if={releasable?(@current_user, record)}
+            type="button"
+            class="text-xs font-semibold text-base-content/60"
+            title="Return to pool"
+            phx-click="return_to_pool"
+            phx-value-id={record.id}
+          >
+            Release
+          </button>
+          <button
+            :if={CVE.can_reject_cve_record?(@current_user, record)}
+            type="button"
+            class="text-xs font-semibold text-error/85"
+            phx-click="reject_prompt"
+            phx-value-id={record.id}
+          >
+            Reject
+          </button>
+        </div>
+        <.reject_reason_form
+          :if={@confirming_reject_id == record.id}
+          record={record}
+          class="col-span-full"
+        />
+      </div>
+    </.summary_panel>
     """
   end
 
@@ -946,7 +996,7 @@ defmodule VarselWeb.CveListLive do
       open?={@open?}
       toggle="toggle_pool"
       records_id="pool-ids"
-      class="mb-4"
+      class="mt-4"
     >
       <:fact :if={@id_range} label="span" value={@id_range} mono?={true} />
       <:fact
