@@ -1320,10 +1320,13 @@ defmodule VarselWeb.CaseManagementLive do
             </tr>
           </thead>
           <tbody>
+            <%!-- The title's link stretches over the row, so a click anywhere
+                  on it is a real link click and Cmd-click opens a tab. The
+                  row's own links and buttons sit above it. --%>
             <tr
               :for={case_record <- @cases.results}
-              class="hover:bg-base-300/40 group cursor-pointer"
-              phx-click={JS.navigate(archive_destination(case_record, @scope))}
+              id={"archive-row-#{case_record.id}"}
+              class="relative hover:bg-base-300/40 group"
             >
               <td class="font-mono text-xs whitespace-nowrap text-base-content/60">
                 {if case_record.state != :published, do: "—", else: case_record.cve_id || "—"}
@@ -1335,9 +1338,14 @@ defmodule VarselWeb.CaseManagementLive do
                   else: "font-semibold group-hover:text-primary"
                 )
               ]}>
-                {case_record.title || "Untitled"}
+                <.link
+                  navigate={archive_destination(case_record, @scope)}
+                  class="after:absolute after:inset-0"
+                >
+                  {case_record.title || "Untitled"}
+                </.link>
               </td>
-              <td phx-click={%JS{}}>
+              <td class="[&_a]:relative [&_a]:z-10">
                 <div
                   :for={{purl, fallback} <- package_purls(case_record)}
                   class="text-xs break-all"
@@ -1351,7 +1359,7 @@ defmodule VarselWeb.CaseManagementLive do
                   score={case_record.cvss_score}
                 />
               </td>
-              <td>
+              <td class="[&_a]:relative [&_a]:z-10 [&_button]:relative [&_button]:z-10">
                 <.archive_state_cell
                   case_record={case_record}
                   scope={@scope}

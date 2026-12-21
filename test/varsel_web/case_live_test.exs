@@ -1108,11 +1108,11 @@ defmodule VarselWeb.CaseLiveTest do
 
       {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases?face=archive")
 
-      lv |> element("tr", "Nav published") |> render_click()
+      lv |> element("#archive-row-#{published.id} a", "Nav published") |> render_click()
       assert_redirect(lv, ~p"/cases/#{published.id}")
 
       {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases?face=archive")
-      lv |> element("tr", "Nav closed") |> render_click()
+      lv |> element("#archive-row-#{closed.id} a", "Nav closed") |> render_click()
       assert_redirect(lv, ~p"/cases/#{closed.id}")
     end
 
