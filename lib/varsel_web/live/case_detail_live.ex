@@ -2467,7 +2467,10 @@ defmodule VarselWeb.CaseDetailLive do
           <.input
             field={@grant_form[:role]}
             type="select"
-            options={[{"Someone else", "other"}, {"Maintainer of an affected package", "maintainer"}]}
+            options={[
+              {"Someone else", "observer"},
+              {"Maintainer of an affected package", "maintainer"}
+            ]}
             class="select select-bordered select-sm w-full"
           >
             <:label>They are</:label>

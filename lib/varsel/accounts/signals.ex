@@ -15,6 +15,12 @@ defmodule Varsel.Accounts.Signals do
       argument :user_id, :uuid, allow_nil?: false
     end
 
+    signal :role_changed do
+      description "A user's global role was set. It may equal the role they had."
+      argument :user_id, :uuid, allow_nil?: false
+      argument :role, :atom
+    end
+
     signal :identity_linked do
       description """
       A provider vouched for a handle on an account, at a first sign-in or a

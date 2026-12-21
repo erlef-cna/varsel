@@ -526,7 +526,7 @@ defmodule Varsel.Cases.CaseInviteTest do
       assert invite.email_status == :pending
     end
 
-    test "an invite is for someone else unless the granter names a maintainer", %{
+    test "an invite is for an observer unless the granter names a maintainer", %{
       poc: poc,
       case: case_record
     } do
@@ -537,7 +537,7 @@ defmodule Varsel.Cases.CaseInviteTest do
 
       roles = Map.new(Cases.list_case_invites!(actor: poc), &{to_string(&1.username), &1.role})
 
-      assert roles == %{"octocat" => :other, "alice" => :maintainer}
+      assert roles == %{"octocat" => :observer, "alice" => :maintainer}
     end
 
     test "invites without an email when the email is optional and the profile lists none", %{

@@ -12,6 +12,7 @@ defmodule VarselWeb.DevEmailPreviewController do
 
   alias Varsel.Accounts.User
   alias Varsel.Cases.CaseInvite
+  alias Varsel.Cases.CaseRole
   alias Varsel.Notifications.Emails
   alias Varsel.Notifications.Kind
   alias Varsel.Notifications.Notification
@@ -69,7 +70,7 @@ defmodule VarselWeb.DevEmailPreviewController do
     }
 
     invites =
-      for role <- CaseInvite.Role.values(), strategy <- CaseInvite.Strategy.values() do
+      for role <- CaseRole.values(), strategy <- CaseInvite.Strategy.values() do
         %{
           slug: "invite-#{role}-#{strategy}",
           group: "Case invite",

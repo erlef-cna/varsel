@@ -303,7 +303,13 @@ defmodule Varsel.Cases.Proposal do
     policy action([:accept, :decline]) do
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
-      authorize_if expr(exists(case, can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role))))
+
+      authorize_if expr(
+                     exists(
+                       case,
+                       can_decide_proposals(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                     )
+                   )
     end
 
     # Content freeze, mirroring the case and its child rows: a proposal applies

@@ -293,7 +293,8 @@ as a whole. LiveView mounts also re-run authorization on refetch.
 system (`service.ex` lists them). Each is built only by the subsystem it
 names, carries no role, and may do exactly what the policies naming its
 system grant. `identity_claim` has several builders: the case changes that
-resolve a provider handle to an account.
+resolve a provider handle to an account. `case_roles` reads one field, a
+user's global role, to make a POC or supporter on a case its coordinator.
 
 One of the actors sits on a request boundary. `/api/hex/reports` takes
 reports from hex.pm. `/api/hex/erasures` takes hex.pm's notice that it erased
@@ -914,7 +915,8 @@ attribution fields: `:name`, `:github_username`, `:hex_username`,
 for are public attribution: a credit renders them. `:notification_email`,
 `:identity_emails`, `:role` and the notification settings are POC-or-self.
 The avatar can confirm a guessed address for an account with no linked GitHub
-(`D-AVATAR`).
+(`D-AVATAR`). A person's case role is visible to everyone on the case, and
+`coordinator` marks a POC or supporter. It does not say which of the two.
 
 - *Violation symptom:* a non-POC reads another user's address or role.
 - *Tier:* `security-critical`.

@@ -4,11 +4,12 @@
 
 defmodule Varsel.Cases.CaseAssignment do
   @moduledoc """
-  Grants a user access to one specific case.
+  Grants a user access to one specific case, in a `Varsel.Cases.CaseRole`.
 
   What that access amounts to depends on the user's role: a supporter edits,
   a user without a role reads, comments and proposes. POCs have full access
-  regardless. A pre-disclosure list is the other way to see a case, and gives
+  regardless. A POC or supporter is a coordinator or maintainer on a case,
+  never an observer, also when they gain the role after being assigned. A pre-disclosure list is the other way to see a case, and gives
   only the access of a user without a role (`Varsel.Predisclosure`).
   """
 
@@ -24,6 +25,7 @@ defmodule Varsel.Cases.CaseAssignment do
   alias Varsel.Accounts.User
   alias Varsel.Cases.Case
   alias Varsel.Cases.CaseAssignment.Changes.ClaimInvites
+  alias Varsel.Cases.CaseAssignment.Changes.CoordinatorForStaff
   alias Varsel.Cases.Changes.EmitWhenWritten
 
   graphql do
@@ -55,7 +57,8 @@ defmodule Varsel.Cases.CaseAssignment do
   end
 
   # `:claim_invites` is reached only by the `:identity_linked` listener, and
-  # its policy authorizes nothing else.
+  # `:make_coordinator` only by the `:role_changed` one. Their policies
+  # authorize nothing else.
   # credo:disable-for-next-line AshCredo.Check.Design.MissingCodeInterface
   actions do
     defaults [:read]
@@ -76,13 +79,20 @@ defmodule Varsel.Cases.CaseAssignment do
     end
 
     create :assign do
-      description "Grants a user access to a case. A user who has access keeps the assignment they have."
+      description """
+      Grants a user access to a case, in a case role. A user who has access
+      keeps the assignment they have. A POC or supporter assigned as an
+      observer becomes a coordinator.
+      """
+
       primary? true
-      accept [:case_id, :user_id, :note]
+      accept [:case_id, :user_id, :note, :role]
       upsert? true
       upsert_identity :unique_case_user
       upsert_condition expr(false)
       return_skipped_upsert? true
+
+      change CoordinatorForStaff
 
       emit Varsel.Cases.Signals, :case_assigned,
         dynamic?: true,
@@ -93,6 +103,26 @@ defmodule Varsel.Cases.CaseAssignment do
 
     destroy :unassign do
       description "POC revokes a user's access to a case."
+    end
+
+    read :observed_by do
+      description "Internal: the cases a user observes, for raising them once they hold a CNA role."
+      public? false
+
+      argument :user_id, :uuid, allow_nil?: false
+      argument :role, :atom
+
+      filter expr(
+               user_id == ^arg(:user_id) and role == :observer and
+                 ^arg(:role) in [:poc, :supporter]
+             )
+    end
+
+    update :make_coordinator do
+      description "Internal: makes a user who now holds a CNA role the coordinator of a case they observed."
+      public? false
+      accept []
+      change set_attribute(:role, :coordinator)
     end
 
     action :claim_invites do
@@ -118,6 +148,12 @@ defmodule Varsel.Cases.CaseAssignment do
     # what granted them the case, so the signal is the permission.
     policy action(:claim_invites) do
       authorize_if signal_in(Signals, :identity_linked)
+    end
+
+    # The signal names the user whose role changed, and the read narrows to
+    # that user's observer rows.
+    bypass action([:observed_by, :make_coordinator]) do
+      authorize_if signal_in(Signals, :role_changed)
     end
 
     # A supporter reaches this only through `Varsel.Cases.Case`'s
@@ -154,6 +190,13 @@ defmodule Varsel.Cases.CaseAssignment do
       public? true
     end
 
+    attribute :role, Varsel.Cases.CaseRole do
+      description "What the user is to the case."
+      allow_nil? false
+      default :observer
+      public? true
+    end
+
     timestamps()
   end
 
@@ -174,6 +217,10 @@ defmodule Varsel.Cases.CaseAssignment do
   signals_in do
     from Signals do
       on :identity_linked, :claim_invites
+
+      on :role_changed, :make_coordinator,
+        read_action: :observed_by,
+        args: [:user_id, :role]
     end
   end
 
