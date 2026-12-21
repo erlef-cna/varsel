@@ -101,6 +101,20 @@ defmodule VarselWeb.CommonWeaknessesCveTableLiveTest do
     refute html =~ "CVE-2025-9004"
   end
 
+  test "a row's summary is a real link to the CVE page", %{conn: conn} do
+    publish_cve("CVE-2025-9005", 79)
+
+    {:ok, lv, _html} = mount(conn, 1000, nil)
+
+    assert has_element?(
+             lv,
+             ~s{tbody tr a[href="/cves/CVE-2025-9005.html"]},
+             "CVE-2025-9005 vulnerability"
+           )
+
+    refute has_element?(lv, "tbody tr[phx-click]")
+  end
+
   test "no results renders the empty state", %{conn: conn} do
     {:ok, _lv, html} = mount(conn, 1000, 79)
 
