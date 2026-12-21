@@ -50,6 +50,11 @@ defmodule VarselWeb.CaseFormComponents do
   """
   attr :form, :any, required: true, doc: "an AshPhoenix.Form over the resource"
   attr :propose?, :boolean, default: false, doc: "commit as a suggestion rather than a change"
+
+  attr :repo_url_locked?, :boolean,
+    default: false,
+    doc: "the repository URL changes only by a proposal, so the field is read-only"
+
   attr :rest, :global, include: ~w(id), doc: "the form element's id and phx- bindings"
   slot :actions, doc: "the row that submits or abandons the form"
 
@@ -64,11 +69,20 @@ defmodule VarselWeb.CaseFormComponents do
           <:label>Product</:label>
         </.input>
       </div>
-      <.input field={@form[:repo_url]} type="text" placeholder="https://github.com/owner/repo">
+      <.input
+        field={@form[:repo_url]}
+        type="text"
+        placeholder="https://github.com/owner/repo"
+        disabled={@repo_url_locked?}
+      >
         <:label>Repository URL (empty for services)</:label>
-        <:description>
+        <:description :if={!@repo_url_locked?}>
           Gets its own distribution channel, so the source is published alongside
           the registries.
+        </:description>
+        <:description :if={@repo_url_locked?}>
+          The CNA clones this repository, so a Point of Contact or supporter sets it.
+          Switch to suggesting to propose a different URL.
         </:description>
       </.input>
       <.program_files_field form={@form} />

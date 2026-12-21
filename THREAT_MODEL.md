@@ -105,14 +105,23 @@ protection sit at the platform edge, not in the app.
   On `Case` they see nothing until someone assigns them to a case, or a POC
   puts a case on a pre-disclosure list they subscribe to. Either gives them
   four rights on that case only: read, propose, comment, and react to
-  comments. Neither gives them a direct write, the resolution of a proposal,
-  or a lifecycle action other than the withdrawal above. The write rule has
+  comments. As an observer, or through a list, that is all they get: no
+  direct write, no resolution of a proposal, and no lifecycle action other
+  than the withdrawal above. The write rule has
   two exceptions, both on the case's linked GitHub advisory and both written
   to the stored copy. An assigned user may read the advisory again
   (`GitHubAdvisoryLink.refresh`). An assigned user whose GitHub login
   reaches the App's installation on the advisory's repository may also write
   the case's fields onto it. The write carries their own token, so GitHub
   decides whether they may (`GitHubAdvisoryLink.push`, §5).
+
+  Assigned as the case's *maintainer* or *coordinator* (`CaseRole`), they
+  also work that case: they edit its content and facts, resolve its
+  proposals, report it to GitHub and link, pull and push its advisory, add
+  people and set their case roles, request review, and reopen it. Two
+  limits hold. They never set a `repo_url`, and never accept a proposal that
+  sets one (§4). They take no triage decision, do not close, and take no CVE
+  ID.
 - **Supporter.** A CNA collaborator. A supporter opens cases. On a case they
   are assigned to, a supporter:
   - edits content,
@@ -120,13 +129,14 @@ protection sit at the platform edge, not in the app.
   - requests review,
   - reopens the case,
   - takes the next free CVE ID,
+  - closes the case, which returns a drafted CVE ID to the pool,
   - splits the case,
   - adds people to it (`Case.grant_access`, invites).
 
   On an assigned case that is not accepted yet, a supporter takes the triage
   decisions: accept, reject, and merge into another case they are assigned
   to. A supporter cannot approve or publish, cannot name which CVE ID they
-  take, and cannot assign themselves to a case. A case they see only through
+  take, cannot reject one at MITRE, and cannot assign themselves to a case. A case they see only through
   a pre-disclosure list gives them the access of a role-less user.
 - **POC (point of contact).** The privileged CNA operator. A POC has full
   lifecycle authority, which includes publishing to MITRE, assigning roles
@@ -134,7 +144,9 @@ protection sit at the platform edge, not in the app.
 
 Below POC, the role says what kind of act someone may perform, and the
 assignment says which case. A POC assigns anyone to any case. An assigned
-supporter adds people to that case only.
+supporter, maintainer or coordinator adds people to that case only, in any
+case role. A case role widens what a user without a CNA role does on that one
+case, never beyond a supporter's rights there.
 
 A pre-disclosure list also says which case, for reading, commenting and
 proposing only. Only a POC creates a list, subscribes users to it, puts a
@@ -453,11 +465,12 @@ claims:
   require a login, so a "public data over GraphQL/MCP" claim is an
   authenticated-read claim.
 - **`repo_url` git egress.** Reachable only by a POC or a supporter assigned
-  to that case. An assigned user with no role can only
-  propose a `repo_url`, so the host is reached when a supporter or POC
-  accepts the proposal. A finding that assumes an ordinary authenticated
-  user, an assigned role-less collaborator, or an anonymous caller controls
-  `repo_url` is out of model. `P-EGRESS` and `D-PUBLIC-HOST` state which
+  to that case. Everyone else on the case, a maintainer or coordinator
+  included, can only propose a `repo_url`, so the host is reached when a
+  supporter or POC accepts the proposal. A maintainer or coordinator may add
+  an OTP, Elixir or Gleam package, whose preset fixes the URL. A finding
+  that assumes an ordinary authenticated user, anyone on a case without a
+  CNA role, or an anonymous caller controls `repo_url` is out of model. `P-EGRESS` and `D-PUBLIC-HOST` state which
   hosts the egress reaches. (`affected_package.ex`)
 - **CIMD `client_id` egress** (`/oauth/authorize`). Reachable by anyone. It
   is the lowest privilege from which Varsel can be made to open an outbound
@@ -640,7 +653,7 @@ alone.
 | --- | --- | --- | --- | --- |
 | `Case.submit_report` | `report_json`, `report_body`, `summary`, `advisory_url` | data + size | Yes: any authenticated user | Persisted, with a size cap and, for a role-less reporter, a rate cap (`P-INTAKE`). Shown in the triage UI through `code_block/1`, which escapes it (`KNF-HIGHLIGHT`). The notification emails carry no content (`P-MAIL`), so the payload never leaves the authenticated console. |
 | `Case.submit_report_from_hex` (`/api/hex/reports`) | `summary`, `description`, `package` | data + size | Yes: whoever holds a configured signing key, on behalf of a hex.pm user who is not authenticated here | Persisted whole in `report_json`. Same triage UI and notification emails as a web report. |
-| `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | Yes: same | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report. A later hex sign-in with it makes that account the reporter. hex.pm asserts that these people are real and their addresses verified. We store the assertion, not a verified fact (§7) |
+| `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | Yes: same | Each handle becomes access to the report's case, the report payload included: the reporter as an observer, each maintainer as the case's maintainer, who edits it directly (§2). The reporter's handle is stored on the report. A later hex sign-in with it makes that account the reporter. hex.pm asserts that these people are real and their addresses verified. We store the assertion, not a verified fact (§7) |
 | `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | Yes: whoever holds a configured signing key | Clears `email` on every hex.pm invite matching either, which cancels an invite email not yet sent. Nothing else is written and nothing is returned. A key holder can blank any hex.pm-named person's address and learns nothing (§10 item 10) |
 | `Comment.post`, `Case.submit_report` | `attachments`: each file's bytes, filename and declared content type | data + size | Yes: whoever may comment on the case, or any authenticated user for a report | Stored in the database, per file and per comment or report size-capped by the database itself, and for a role-less user rate-capped (`P-INTAKE`). Nothing inspects the bytes or checks the type against them (`D-ATTACHMENT`). Served back only to readers of the comment or report, as a download (`P-RENDER`), or in base64 over GraphQL and MCP. The filename reaches a `Content-Disposition` header and a ZIP entry name, both cleaned (`attachment_controller.ex`) |
 | `Comment.post` | the mentions in `body` (`[@name](mention:<id>)`) | resource name | Yes: POC / assigned user, naming any account id | Name who gets a `:mentioned` notification. Only a POC or a user assigned to the case is notified, so a mention tells no one outside the case that it exists. The notification is content-free like every other (`fan_out.ex`, `mentions.ex`) |
@@ -788,7 +801,8 @@ sitemap as an encoder (`P-XML`).
 | **Anonymous internet client.** The primary adversary for the read surface and the auth surface. | Every public route, and OAuth client registration. | Any non-public read. Any other write. | Reading unpublished records. Reaching a non-public address through the CIMD fetch. Redirecting a victim after sign-in. |
 | **Authenticated user (no CNA role).** The primary adversary for report intake and the token/OAuth surface. | Everything the anonymous client can do. Submits vulnerability reports (arbitrary `report_json`), manages their own API keys, and has the other role-less rights of §2. | A role. A case that no assignment or list of theirs covers. | Privilege escalation to supporter/POC, reading other users' data (reports, cases, PII), forging another reporter's identity, storing more than the report bounds allow. |
 | **Malicious / compromised supporter.** A CNA collaborator. | Opens cases. On assigned cases edits content, including `repo_url` to drive server-side git egress (§4), resolves proposals, reopens, and takes the next free CVE ID. | A case they are not assigned to. A way to promote or assign themselves. A named or withheld CVE ID. | To get each of those, and to abuse `repo_url` for SSRF-style egress. |
-| **Malicious / compromised assigned collaborator.** An authenticated user with no role whom someone has assigned to a case, or a POC has subscribed to a pre-disclosure list that holds it. | Reads that case, proposes changes to it, comments and reacts. | A direct write to the case. The resolution of a proposal. Any other case. | To get each of those. |
+| **Malicious / compromised observer.** An authenticated user with no role whom someone has assigned to a case as an observer, or a POC has subscribed to a pre-disclosure list that holds it. | Reads that case, proposes changes to it, comments and reacts. | A direct write to the case. The resolution of a proposal. Any other case. | To get each of those. |
+| **Malicious / compromised case maintainer or coordinator.** An authenticated user with no role, assigned to a case in that role. hex.pm names the maintainers of a reported package, and we store its assertion (§6). | On that case: edits content, resolves proposals, reports to GitHub and links, pulls and pushes the advisory, adds people in any case role, requests review, reopens. | A `repo_url`, or a proposal that sets one. Triage, closing, a CVE ID, approval, publication. Any other case. | To get each of those, and to add outsiders to an embargoed case. Adding people is a right of the role, and the case's other people see who joined. |
 | **Byzantine OAuth client (MCP/GraphQL).** A registered OAuth 2.1 client. | Presents a bearer token, bounded by the token's resource and scope (`mcp` vs `gql`, enforced per surface) and the underlying user's role. | The other surface. More than the user's role. | To get each of those (`P-OAUTH-AUD`, Ash policies). |
 | **Whoever controls a repository a case names.** The contents at that URL belong to whoever runs it, who need not hold a role here. | The repository contents that derivation reads. | The choice of which host is reached. That stays a POC/assignee action (§4). | Exhausting the deriving node with a hostile commit graph (bounded per derivation, `P-BOUNDS`), feeding `exgit` malformed git data (§6b), or moving release tags to change the affected versions a case derives. |
 | **Whoever may comment on a linked GitHub advisory.** They need no account here. | The content of a comment that the poll stores on the case. | Anything beyond that comment. | Markup injection into the case page, or misleading the case's readers. |
@@ -927,15 +941,19 @@ The avatar can confirm a guessed address for an account with no linked GitHub
 
 Reading a case and all its child rows requires POC, a `CaseAssignment` for
 that case, or a subscription to a pre-disclosure list that holds it. Editing
-it requires POC or a supporter who is assigned. §2 states what each role may
-do on a case. Only a POC creates a list or a subscription, puts a case on a
+it requires POC, a supporter who is assigned, or its maintainer or
+coordinator. §2 states what each role may do on a case. Each write below a
+POC is refused before its hooks run, so a refused caller reaches no
+provider, GitHub or repository (`works_case.ex`). Only a POC creates a list or a subscription, puts a case on a
 list, or writes a selector list's patterns. No one grants themselves any of
 these rights on a case that exists.
 
 - *Violation symptom:* a supporter reads or edits a case they are neither
-  assigned to nor subscribed to through a list. Or a role-less user or a list
+  assigned to nor subscribed to through a list. Or an observer or a list
   subscriber edits a case, accepts a proposal, or gains access to a case no
-  assignment or list of theirs covers.
+  assignment or list of theirs covers. Or a maintainer or coordinator sets a
+  `repo_url`, accepts a proposal that sets one, triages, closes, or takes a
+  CVE ID.
 - *Tier:* `security-critical` (unpublished advisory content is embargoed).
 
 (`case.ex`, `case_assignment.ex`, `proposal.ex`, `predisclosure/`)
@@ -1135,8 +1153,9 @@ IPv4-compatible, 6to4, NAT64) is judged by the address it carries.
   non-public address, or a pinned request accepts a certificate that does not
   match the named host.
 - *Tier:* `security-critical` (server-side request forgery).
-- *Bound:* the privilege to set `repo_url` is POC or assigned supporter (§4).
-  The host may still be any public one (`D-PUBLIC-HOST`).
+- *Bound:* the privilege to set `repo_url`, or to accept a proposal that
+  sets one, is POC or assigned supporter (§4). The host may still be any
+  public one (`D-PUBLIC-HOST`).
 
 (`pinned_transport.ex`, `git_repo.ex`, `uri.ex`, `private_address.ex`)
 

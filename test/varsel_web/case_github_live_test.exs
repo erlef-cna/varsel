@@ -655,20 +655,50 @@ defmodule VarselWeb.CaseGitHubLiveTest do
     render_async(lv)
 
     lv |> element("#access-bob button", "Give access") |> render_click()
+    lv |> form("#grant-access-form", %{"role" => "maintainer"}) |> render_submit()
 
     assert has_element?(lv, "#flash-info", "bob has access to the case.")
     assert has_element?(lv, "#access-bob", "assigned")
     refute has_element?(lv, "#access-bob button")
 
     lv |> element("#access-alice button", "Give access") |> render_click()
+    lv |> form("#grant-access-form", %{"role" => "observer"}) |> render_submit()
 
     assert has_element?(lv, "#flash-info", "alice has access to the case.")
     assert has_element?(lv, "#access-alice", "invited")
     refute has_element?(lv, "#access-alice button")
 
     assignments = Cases.get_case!(case_record.id, actor: poc, load: [:assignments, :invites])
-    assert Enum.any?(assignments.assignments, &(&1.user_id == bob.id))
-    assert [%{strategy: :github, email_status: :skipped}] = assignments.invites
+    assert Enum.any?(assignments.assignments, &(&1.user_id == bob.id and &1.role == :maintainer))
+    assert [%{strategy: :github, email_status: :skipped, role: :observer}] = assignments.invites
+  end
+
+  test "the case's maintainer gives an advisory collaborator access", %{
+    conn: conn,
+    poc: poc,
+    case: case_record
+  } do
+    maintainer = Fixtures.register_user("advisory_live_maintainer")
+
+    Cases.assign_case_user!(
+      %{case_id: case_record.id, user_id: maintainer.id, role: :maintainer},
+      actor: poc
+    )
+
+    GitHubApp.seed_user_installations(maintainer, [@acme_lib])
+    stub_audience(advisory_with_audience())
+    link!(case_record, poc)
+
+    {:ok, lv, _html} = conn |> log_in(maintainer) |> live(~p"/cases/#{case_record.id}/github")
+    render_async(lv)
+
+    lv |> element("#access-alice button", "Give access") |> render_click()
+    lv |> form("#grant-access-form", %{"role" => "maintainer"}) |> render_submit()
+
+    assert has_element?(lv, "#access-alice", "invited")
+
+    assert [%{role: :maintainer}] =
+             Cases.get_case!(case_record.id, actor: poc, load: [:invites]).invites
   end
 
   test "a collaborator who may not grant access sees the audience without buttons", %{

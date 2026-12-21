@@ -181,7 +181,7 @@ defmodule Varsel.Cases.CaseAssignment do
 
     policy action(:set_role) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {Varsel.Cases.Checks.WorksCase, calculation: :can_manage_people}
       authorize_if expr(case.can_manage_people(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
   end

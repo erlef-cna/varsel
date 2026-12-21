@@ -261,7 +261,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
 
     policy action([:link, :unlink, :pull]) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {Varsel.Cases.Checks.WorksCase, calculation: :can_manage_advisory}
 
       authorize_if expr(
                      exists(

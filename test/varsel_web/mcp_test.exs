@@ -147,15 +147,35 @@ defmodule VarselWeb.McpTest do
 
   # The link's policy decides on the case a changeset names. The probe names
   # none, and the tool has to stay listed for the roles that may link.
-  test "a supporter's tools/list carries the advisory tools", %{conn: conn} do
+  test "a supporter's tools/list carries the advisory tools once they work a case", %{conn: conn} do
+    poc = register_user("poc", :poc)
     supporter = register_user("supporter", :supporter)
     {_api_key, plaintext} = create_api_key(supporter)
+    case_record = open_case(poc)
+    Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
 
     names = tool_names(conn, plaintext)
 
     for tool <- @advisory_tools do
       assert tool in names
     end
+  end
+
+  test "a maintainer's tools/list carries the advisory link tools", %{conn: conn} do
+    poc = register_user("poc", :poc)
+    maintainer = register_user("maintainer")
+    {_api_key, plaintext} = create_api_key(maintainer)
+    case_record = open_case(poc)
+
+    Cases.assign_case_user!(
+      %{case_id: case_record.id, user_id: maintainer.id, role: :maintainer},
+      actor: poc
+    )
+
+    names = tool_names(conn, plaintext)
+
+    assert "link_github_advisory" in names
+    assert "pull_github_advisory" in names
   end
 
   test "a role-less user's tools/list carries no advisory write", %{conn: conn} do
@@ -276,6 +296,9 @@ defmodule VarselWeb.McpTest do
     } do
       case_record = open_case(poc)
       supporter = register_user("supporter", :supporter)
+      # The tool is listed for whoever may link on some case.
+      worked = open_case(poc, %{title: "Worked"})
+      Cases.assign_case_user!(%{case_id: worked.id, user_id: supporter.id}, actor: poc)
       GitHubApp.seed_user_installations(supporter, [7])
       {_api_key, plaintext} = create_api_key(supporter)
       GitHubApi.stub_advisory(hex_advisory())

@@ -242,8 +242,9 @@ Without the app, the CNA does these steps by hand.
 
 The CVE record is drafted on this site. We give you access to the case by your
 GitHub or Hex.pm handle, and you sign in with that account. No prior
-registration is needed. You can comment, and you can propose corrections to any
-field of the record.
+registration is needed. As the case's maintainer you edit the record
+directly, decide others' suggestions, and add the people you work with. A
+change to a package's repository URL is a suggestion the CNA accepts.
 
 Everything on an unpublished case is embargoed and visible only to the people
 on it. The [Varsel Guide](/guide) has the rest of the detail.

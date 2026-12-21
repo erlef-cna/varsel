@@ -299,10 +299,10 @@ defmodule Varsel.Cases.Proposal do
     end
 
     # Resolving someone else's proposal is a reviewer's act, so it needs a role
-    # as well as an assignment — an unroled collaborator proposes and no more.
+    # as well as an assignment — an observer proposes and no more.
     policy action([:accept, :decline]) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {Varsel.Cases.Checks.WorksCase, calculation: :can_decide_proposals}
 
       authorize_if expr(
                      exists(
@@ -310,6 +310,14 @@ defmodule Varsel.Cases.Proposal do
                        can_decide_proposals(actor_id: ^actor(:id), actor_role: ^actor(:role))
                      )
                    )
+    end
+
+    # A repository URL reaches git egress only once a POC or an assigned
+    # supporter wrote or accepted it.
+    policy action(:accept) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      authorize_if actor_attribute_equals(:role, :supporter)
+      authorize_if expr(not sets_repo_url)
     end
 
     # Content freeze, mirroring the case and its child rows: a proposal applies
@@ -486,6 +494,22 @@ defmodule Varsel.Cases.Proposal do
         action: :supersede,
         read_action: :list_orphaned,
         args: [:target_id, :driving_proposal_id]
+    end
+  end
+
+  calculations do
+    # A preset names its own repository, so a preset insert sets none.
+    calculate :sets_repo_url,
+              :boolean,
+              expr(
+                target == :affected_package and
+                  ((operation == :set and field_name == "repo_url") or
+                     (operation == :insert and
+                        is_nil(fragment("(? -> 'value' ->> 'preset')", proposed_value)) and
+                        not is_nil(fragment("(? -> 'value' ->> 'repo_url')", proposed_value))))
+              ) do
+      description "Whether accepting the proposal sets an affected package's repository URL."
+      public? true
     end
   end
 end

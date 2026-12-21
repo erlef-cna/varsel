@@ -119,6 +119,7 @@ defmodule Varsel.Cases.CaseTest do
       :can_manage_people,
       :can_progress,
       :can_take_cve_id,
+      :can_close,
       :can_triage
     ]
 
@@ -156,7 +157,8 @@ defmodule Varsel.Cases.CaseTest do
 
       assert access(case_record, collaborator) == member
 
-      # A case role does not change what a user without a global role may do.
+      # A maintainer or coordinator works the case without a CNA role, short
+      # of triage, closing and the CVE ID.
       for role <- [:maintainer, :coordinator] do
         user = Fixtures.register_user("calc_#{role}")
 
@@ -164,7 +166,12 @@ defmodule Varsel.Cases.CaseTest do
           actor: poc
         )
 
-        assert access(case_record, user) == member
+        assert access(case_record, user) == %{
+                 everything
+                 | can_take_cve_id: false,
+                   can_close: false,
+                   can_triage: false
+               }
       end
 
       assert access(case_record, other_supporter) == nothing

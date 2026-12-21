@@ -147,23 +147,31 @@ defmodule VarselWeb.CaseTriageLiveTest do
     assert reload(case_record).state == :submitted
   end
 
-  test "an assigned supporter drafts the case but cannot close it", %{
+  test "an assigned supporter closes the case, and its maintainer only drafts it", %{
     conn: conn,
     poc: poc,
     case: case_record
   } do
     supporter = Fixtures.register_user("case_triage_supporter", :supporter)
+    maintainer = Fixtures.register_user("case_triage_maintainer")
     Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
+
+    Cases.assign_case_user!(
+      %{case_id: case_record.id, user_id: maintainer.id, role: :maintainer},
+      actor: poc
+    )
+
     Cases.accept_case!(case_record, actor: poc)
 
     {:ok, lv, _html} = conn |> log_in(supporter) |> live(~p"/cases/#{case_record.id}")
 
     assert has_element?(lv, "button[phx-value-action=request_review]")
-    refute has_element?(lv, "button[phx-value-modal=close]")
-
-    {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
-
     assert has_element?(lv, "button[phx-value-modal=close]")
+
+    {:ok, lv, _html} = conn |> log_in(maintainer) |> live(~p"/cases/#{case_record.id}")
+
+    assert has_element?(lv, "button[phx-value-action=request_review]")
+    refute has_element?(lv, "button[phx-value-modal=close]")
   end
 
   test "a POC splits off a finding into a new case", %{conn: conn, poc: poc, case: case_record} do

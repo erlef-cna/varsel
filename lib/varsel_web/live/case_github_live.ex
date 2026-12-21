@@ -57,7 +57,8 @@ defmodule VarselWeb.CaseGitHubLive do
         gh_kind: "draft",
         gh_offers: %{refresh: false, pull: false, push: false, report: false},
         collaborator_offers: %{},
-        access: []
+        access: [],
+        grant_login: nil
       )
       |> CaseLifecycle.mount(id,
         load: [
@@ -541,13 +542,27 @@ defmodule VarselWeb.CaseGitHubLive do
     {:noreply, socket}
   end
 
-  def handle_event("grant_access", %{"login" => login}, socket) do
+  def handle_event("pick_grant_role", %{"login" => login}, socket) do
+    {:noreply, assign(socket, grant_login: login)}
+  end
+
+  def handle_event("cancel_grant", _params, socket) do
+    {:noreply, assign(socket, grant_login: nil)}
+  end
+
+  def handle_event("grant_access", %{"login" => login, "role" => role}, socket) do
     %{case_record: case_record, current_user: actor} = socket.assigns
+    args = %{email_optional: true, role: role}
 
     socket =
-      case Cases.grant_case_access(case_record, :github, login, %{email_optional: true}, actor: actor) do
-        {:ok, _case_record} -> put_flash(socket, :info, "#{login} has access to the case.")
-        {:error, error} -> put_flash(socket, :error, errors_to_string(error))
+      case Cases.grant_case_access(case_record, :github, login, args, actor: actor) do
+        {:ok, _case_record} ->
+          socket
+          |> assign(grant_login: nil)
+          |> put_flash(:info, "#{login} has access to the case.")
+
+        {:error, error} ->
+          put_flash(socket, :error, errors_to_string(error))
       end
 
     {:noreply, socket}
@@ -793,6 +808,26 @@ defmodule VarselWeb.CaseGitHubLive do
         current_user={@current_user}
         modal={@lifecycle_modal}
       />
+
+      <.modal
+        :if={@grant_login}
+        id="grant-access-modal"
+        title={"Give #{@grant_login} access"}
+        on_cancel="cancel_grant"
+      >
+        <form id="grant-access-form" phx-submit="grant_access" class="flex items-end gap-2">
+          <input type="hidden" name="login" value={@grant_login} />
+          <label class="flex flex-1 flex-col gap-1 text-xs text-base-content/60">
+            Role on the case
+            <select id="grant-role" name="role" class="select select-bordered select-sm w-full">
+              <option :for={role <- Varsel.Cases.CaseRole.values()} value={role}>
+                {Varsel.Cases.CaseRole.label(role)}
+              </option>
+            </select>
+          </label>
+          <button type="submit" class="btn btn-eef btn-sm">Give access</button>
+        </form>
+      </.modal>
     </Layouts.app>
     """
   end
