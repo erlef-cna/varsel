@@ -22,6 +22,8 @@ defmodule VarselWeb.Storybook.Case do
 
   def entry("attachment_list"), do: [name: "Attachment list", icon: {:local, "hero-paper-clip"}]
 
+  def entry("people_list"), do: [name: "People list", icon: {:local, "hero-user-group"}]
+
   def entry("boundary_fact"), do: [name: "Boundary fact", icon: {:local, "hero-flag"}]
 
   def entry("channel_block"), do: [name: "Channel block", icon: {:local, "hero-truck"}]

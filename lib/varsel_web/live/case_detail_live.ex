@@ -22,18 +22,16 @@ defmodule VarselWeb.CaseDetailLive do
   import VarselWeb.CaseFormComponents
 
   import VarselWeb.UserComponents,
-    only: [avatar_disc: 1, user_badge: 1, user_name: 1, user_picker: 1]
+    only: [avatar_disc: 1, user_name: 1, user_picker: 1]
 
   alias Phoenix.HTML.Form
   alias Varsel.Accounts
-  alias Varsel.Accounts.User.Role
   alias Varsel.Cases
   alias Varsel.Cases.AffectedPackage
   alias Varsel.Cases.Case.Tlp
   alias Varsel.Cases.Case.Tlp.Label
   alias Varsel.Cases.CaseCredit
   alias Varsel.Cases.CaseImpact
-  alias Varsel.Cases.CaseInvite.EmailStatus
   alias Varsel.Cases.CaseMetric
   alias Varsel.Cases.CaseReference
   alias Varsel.Cases.CaseWeakness
@@ -458,10 +456,14 @@ defmodule VarselWeb.CaseDetailLive do
     {:noreply, assign(socket, :people_picker, assignee_search(socket, params["query"], params["user_id"]))}
   end
 
-  def handle_event("assign_user", %{"user_id" => user_id}, socket) do
+  def handle_event("assign_user", %{"user_id" => user_id} = params, socket) do
     socket =
       case Cases.assign_case_user(
-             %{case_id: socket.assigns.case_record.id, user_id: user_id},
+             %{
+               case_id: socket.assigns.case_record.id,
+               user_id: user_id,
+               role: params["role"] || "observer"
+             },
              actor: socket.assigns.current_user
            ) do
         {:ok, _assignment} ->
@@ -509,6 +511,18 @@ defmodule VarselWeb.CaseDetailLive do
     socket =
       case Cases.unassign_case_user(assignment, actor: socket.assigns.current_user) do
         :ok -> put_flash(socket, :info, "User unassigned.")
+        {:error, error} -> put_flash(socket, :error, errors_to_string(error))
+      end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("set_assignment_role", %{"row_id" => id, "role" => role}, socket) do
+    assignment = Enum.find(socket.assigns.case_record.assignments, &(&1.id == id))
+
+    socket =
+      case Cases.set_case_assignment_role(assignment, role, actor: socket.assigns.current_user) do
+        {:ok, _assignment} -> socket
         {:error, error} -> put_flash(socket, :error, errors_to_string(error))
       end
 
@@ -2284,64 +2298,10 @@ defmodule VarselWeb.CaseDetailLive do
     ~H"""
     <.panel>
       <:title>People</:title>
-      <ul class="space-y-2 text-sm">
-        <li
-          :for={assignment <- @case_record.assignments}
-          class="flex items-center justify-between gap-2"
-        >
-          <span class="flex min-w-0 items-center gap-2">
-            <.user_badge
-              user={assignment.user}
-              variant={person_variant(@case_record, assignment)}
-              name_class="truncate"
-            />
-            <span class="shrink-0 text-base-content/50">{person_role(assignment.user)}</span>
-          </span>
-          <button
-            :if={Varsel.Cases.can_unassign_case_user?(@current_user, assignment)}
-            class="btn btn-ghost btn-xs text-error"
-            phx-click="unassign_user"
-            phx-value-id={assignment.id}
-            data-confirm="Revoke this user's access to the case?"
-          >
-            Remove
-          </button>
-        </li>
-      </ul>
-      <p :if={@case_record.assignments == []} class="text-sm text-base-content/60">
-        No one assigned yet.
-      </p>
-
-      <ul :if={@case_record.invites != []} class="mt-2 space-y-1 text-sm">
-        <li
-          :for={invite <- @case_record.invites}
-          class="flex items-center justify-between gap-2 text-base-content/60"
-        >
-          <span class="flex min-w-0 flex-wrap items-center gap-2">
-            <span class="font-mono text-xs">{invite_handle(invite)}</span>
-            <span class="badge badge-ghost badge-sm">invited</span>
-            <span
-              :if={invite.role == :maintainer}
-              id={"invite-role-#{invite.id}"}
-              class="badge badge-ghost badge-sm"
-            >
-              maintainer
-            </span>
-            <span class={["badge badge-sm", invite_status_class(invite.email_status)]}>
-              {EmailStatus.label(invite.email_status)}
-            </span>
-            <span :if={invite_email(invite)} class="truncate text-xs">{invite_email(invite)}</span>
-          </span>
-          <button
-            :if={Cases.can_withdraw_case_invite?(@current_user, invite)}
-            class="btn btn-ghost btn-xs text-error"
-            phx-click="withdraw_invite"
-            phx-value-id={invite.id}
-          >
-            Remove
-          </button>
-        </li>
-      </ul>
+      <.people_list
+        people={people_rows(@case_record, @current_user)}
+        invites={invite_rows(@case_record, @current_user)}
+      />
 
       <button
         :if={
@@ -2357,14 +2317,37 @@ defmodule VarselWeb.CaseDetailLive do
     """
   end
 
-  defp invite_handle(%{strategy: :github, username: username}), do: "github/#{username}"
-  defp invite_handle(%{strategy: :hex, username: username}), do: "hex/#{username}"
+  defp people_rows(case_record, actor) do
+    for assignment <- case_record.assignments do
+      %{
+        row_id: assignment.id,
+        user: assignment.user,
+        variant: person_variant(case_record, assignment),
+        global_role: global_role(assignment.user),
+        role: assignment.role,
+        can_set_role?: Cases.can_set_case_assignment_role?(actor, assignment, :observer),
+        can_remove?: Cases.can_unassign_case_user?(actor, assignment)
+      }
+    end
+  end
 
-  defp invite_status_class(:sent), do: "badge-success badge-outline"
-  defp invite_status_class(:pending), do: "badge-info badge-outline"
-  defp invite_status_class(:duplicate), do: "badge-ghost"
-  defp invite_status_class(:skipped), do: "badge-warning badge-outline"
-  defp invite_status_class(:erased), do: "badge-ghost"
+  defp invite_rows(case_record, actor) do
+    for invite <- case_record.invites do
+      %{
+        row_id: invite.id,
+        strategy: invite.strategy,
+        username: invite.username,
+        role: invite.role,
+        email_status: invite.email_status,
+        email: invite_email(invite),
+        can_withdraw?: Cases.can_withdraw_case_invite?(actor, invite)
+      }
+    end
+  end
+
+  # A user's role is POC-or-self; everyone else gets a forbidden marker.
+  defp global_role(%{role: role}) when role in [:poc, :supporter], do: role
+  defp global_role(_user), do: nil
 
   # The address is a POC-only field; everyone else gets a forbidden marker.
   defp invite_email(%{email: %Ash.CiString{} = email}), do: to_string(email)
@@ -2427,7 +2410,17 @@ defmodule VarselWeb.CaseDetailLive do
             selected={@search.selected}
             more?={@search.more?}
           />
-          <div class="mt-2 flex justify-end">
+          <div class="mt-2 flex items-end justify-end gap-2">
+            <label class="flex flex-1 flex-col gap-1 text-xs text-base-content/60">
+              Role on the case
+              <select
+                id="assignee-role"
+                name="role"
+                class="select select-bordered select-sm w-full"
+              >
+                <option :for={{label, value} <- case_role_options()} value={value}>{label}</option>
+              </select>
+            </label>
             <button type="submit" class="btn btn-eef btn-sm">Add</button>
           </div>
         </form>
@@ -2467,13 +2460,10 @@ defmodule VarselWeb.CaseDetailLive do
           <.input
             field={@grant_form[:role]}
             type="select"
-            options={[
-              {"Someone else", "observer"},
-              {"Maintainer of an affected package", "maintainer"}
-            ]}
+            options={case_role_options()}
             class="select select-bordered select-sm w-full"
           >
-            <:label>They are</:label>
+            <:label>Role on the case</:label>
             <:description>
               A maintainer's email asks for a response within 14 days.
             </:description>
@@ -2658,9 +2648,6 @@ defmodule VarselWeb.CaseDetailLive do
   defp person_variant(case_record, assignment) do
     if Enum.at(case_record.assignments, 0) == assignment, do: :a, else: :b
   end
-
-  defp person_role(%{role: role}) when is_atom(role), do: Role.label(role)
-  defp person_role(_user), do: nil
 
   defp child_modal(assigns) do
     ~H"""

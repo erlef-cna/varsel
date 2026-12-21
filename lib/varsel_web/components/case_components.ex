@@ -787,6 +787,155 @@ defmodule VarselWeb.CaseComponents do
   end
 
   @doc """
+  Renders the people on a case: who is assigned, in which case role, and who
+  is invited and has not signed in yet.
+
+  Each row says what the viewer may do with it. A row the viewer may change
+  shows its role as a select that pushes `set_assignment_role` with
+  `row_id` and `role`. Removing pushes `unassign_user` or `withdraw_invite`
+  with the row's `id`.
+  """
+  attr :people, :list,
+    required: true,
+    doc:
+      "`%{row_id, user, role, can_set_role?, can_remove?}`, and optionally the avatar `variant` and the `global_role` (`:poc` or `:supporter`) for a viewer who may see it. The user needs `:avatar_url` and `:display_name`"
+
+  attr :invites, :list,
+    default: [],
+    doc:
+      "`%{row_id, strategy, username, role, email_status, email, can_withdraw?}`, `email` nil unless the viewer may see it"
+
+  def people_list(assigns) do
+    ~H"""
+    <ul id="case-people" class="-mx-1 divide-y divide-base-300/60 text-sm">
+      <li
+        :for={person <- @people}
+        id={"person-#{person.row_id}"}
+        class="flex items-center gap-2.5 px-1 py-2"
+      >
+        <.avatar_disc user={person.user} variant={Map.get(person, :variant, :a)} class="size-7!" />
+        <div class="min-w-0 flex-1">
+          <span class="flex min-w-0 items-center gap-1.5">
+            <.user_name user={person.user} class="truncate font-medium leading-tight" />
+            <span
+              :if={Map.get(person, :global_role)}
+              id={"person-global-role-#{person.row_id}"}
+              class="badge badge-outline badge-xs shrink-0"
+            >
+              {Varsel.Accounts.User.Role.label(person.global_role)}
+            </span>
+          </span>
+          <.role_picker
+            :if={person.can_set_role?}
+            row_id={person.row_id}
+            role={person.role}
+            label={"Case role of #{person.user && person.user.display_name}"}
+          />
+          <span
+            :if={!person.can_set_role?}
+            id={"assignment-role-#{person.row_id}"}
+            class="text-xs text-base-content/60"
+          >
+            {Varsel.Cases.CaseRole.label(person.role)}
+          </span>
+        </div>
+        <button
+          :if={person.can_remove?}
+          type="button"
+          class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-error"
+          phx-click="unassign_user"
+          phx-value-id={person.row_id}
+          data-confirm="Revoke this user's access to the case?"
+          title="Remove from the case"
+          aria-label={"Remove #{person.user && person.user.display_name} from the case"}
+        >
+          <.icon name="hero-x-mark-micro" class="size-4" />
+        </button>
+      </li>
+      <li
+        :for={invite <- @invites}
+        id={"invite-#{invite.row_id}"}
+        class="flex items-center gap-2.5 px-1 py-2"
+      >
+        <span
+          class="inline-flex size-7 shrink-0 items-center justify-center rounded-full border-[1.5px] border-dashed border-base-content/30 text-base-content/40"
+          title="Invited"
+        >
+          <.icon name="hero-envelope-micro" class="size-3.5" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <span class="block truncate font-mono text-xs leading-tight">
+            {invite.strategy}/{invite.username}
+          </span>
+          <span class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-base-content/60">
+            <span id={"invite-role-#{invite.row_id}"}>{Varsel.Cases.CaseRole.label(invite.role)}</span>
+            <span>·</span>
+            <span>invited</span>
+            <span class={["badge badge-xs", invite_status_class(invite.email_status)]}>
+              {Varsel.Cases.CaseInvite.EmailStatus.label(invite.email_status)}
+            </span>
+            <span :if={invite.email} class="truncate">{invite.email}</span>
+          </span>
+        </div>
+        <button
+          :if={invite.can_withdraw?}
+          type="button"
+          class="btn btn-ghost btn-xs btn-square text-base-content/50 hover:text-error"
+          phx-click="withdraw_invite"
+          phx-value-id={invite.row_id}
+          title="Withdraw the invite"
+          aria-label={"Withdraw the invite of #{invite.strategy}/#{invite.username}"}
+        >
+          <.icon name="hero-x-mark-micro" class="size-4" />
+        </button>
+      </li>
+    </ul>
+    <p :if={@people == [] and @invites == []} class="text-sm text-base-content/60">
+      No one assigned yet.
+    </p>
+    """
+  end
+
+  attr :row_id, :string, required: true
+  attr :role, :atom, required: true
+  attr :label, :string, required: true
+
+  defp role_picker(assigns) do
+    ~H"""
+    <form id={"assignment-role-form-#{@row_id}"} phx-change="set_assignment_role" class="leading-none">
+      <input type="hidden" name="row_id" value={@row_id} />
+      <select
+        name="role"
+        aria-label={@label}
+        class="select select-ghost select-xs h-5 min-h-0 -ml-2 w-32 px-2 pr-7 text-xs font-normal text-base-content/60"
+      >
+        <option :for={role <- Varsel.Cases.CaseRole.values()} value={role} selected={role == @role}>
+          {Varsel.Cases.CaseRole.label(role)}
+        </option>
+      </select>
+    </form>
+    """
+  end
+
+  defp invite_status_class(:sent), do: "badge-success badge-outline"
+  defp invite_status_class(:pending), do: "badge-info badge-outline"
+  defp invite_status_class(:duplicate), do: "badge-ghost"
+  defp invite_status_class(:skipped), do: "badge-warning badge-outline"
+  defp invite_status_class(:erased), do: "badge-ghost"
+
+  @doc """
+  The options of a case role select, each saying what the role is for.
+  """
+  @spec case_role_options() :: [{String.t(), String.t()}]
+  def case_role_options do
+    [
+      {"Observer: a reporter, or anyone the case keeps informed", "observer"},
+      {"Maintainer of an affected package", "maintainer"},
+      {"Coordinator for the CNA", "coordinator"}
+    ]
+  end
+
+  @doc """
   Renders the file picker of a form that takes attachments, for the
   LiveView upload `upload`, with each picked file and its errors.
   """

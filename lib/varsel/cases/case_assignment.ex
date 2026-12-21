@@ -105,6 +105,14 @@ defmodule Varsel.Cases.CaseAssignment do
       description "POC revokes a user's access to a case."
     end
 
+    update :set_role do
+      description "Changes a user's role on a case. A POC or supporter set to observer becomes a coordinator."
+      primary? true
+      accept [:role]
+      require_atomic? false
+      change CoordinatorForStaff
+    end
+
     read :observed_by do
       description "Internal: the cases a user observes, for raising them once they hold a CNA role."
       public? false
@@ -169,6 +177,12 @@ defmodule Varsel.Cases.CaseAssignment do
 
     policy action_type(:destroy) do
       authorize_if actor_attribute_equals(:role, :poc)
+    end
+
+    policy action(:set_role) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless actor_attribute_equals(:role, :supporter)
+      authorize_if expr(case.can_manage_people(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
   end
 
