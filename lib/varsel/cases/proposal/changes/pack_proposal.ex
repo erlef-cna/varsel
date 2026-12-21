@@ -22,7 +22,8 @@ defmodule Varsel.Cases.Proposal.Changes.PackProposal do
       carried by the action's accepted `:target` attribute instead.
     * `:operation` (required) — `:set`, `:insert`, or `:delete`.
     * `:field` — for `:set`, the fixed `field_name` this action edits (e.g.
-      `:description_md`). The value is taken from the action's `value` argument.
+      `:description_md`), or `:argument` when the action's own `field`
+      argument names it. The value is taken from the action's `value` argument.
       An action whose field is clearable declares that argument
       `allow_nil?: true`, so an explicit `null` proposes removing the field;
       omitting the argument altogether stays an error rather than a silent
@@ -40,6 +41,8 @@ defmodule Varsel.Cases.Proposal.Changes.PackProposal do
   use Ash.Resource.Change
 
   alias Ash.Resource.Change
+  alias Ash.Resource.Info
+  alias Varsel.Cases.Proposal.Target
   alias Varsel.Types.CVSS
 
   @operations [:set, :insert, :delete]
@@ -84,11 +87,11 @@ defmodule Varsel.Cases.Proposal.Changes.PackProposal do
       :error ->
         Ash.Changeset.add_error(changeset, field: :value, message: "is required")
 
-      {:ok, _value} ->
+      {:ok, value} ->
         changeset
-        |> Ash.Changeset.force_change_attribute(:field_name, to_string(opts[:field]))
+        |> Ash.Changeset.force_change_attribute(:field_name, field_name(changeset, opts[:field]))
         |> Ash.Changeset.force_change_attribute(:proposed_value, %{
-          "value" => jsonify(changeset, :value)
+          "value" => set_value(changeset, opts[:target], opts[:field], value)
         })
     end
   end
@@ -100,6 +103,27 @@ defmodule Varsel.Cases.Proposal.Changes.PackProposal do
   end
 
   defp pack(changeset, :delete, _opts), do: changeset
+
+  defp field_name(changeset, :argument), do: changeset |> Ash.Changeset.get_argument(:field) |> to_string()
+
+  defp field_name(_changeset, field), do: to_string(field)
+
+  # A field named at runtime has an untyped `value` argument, so the value is
+  # dumped through the type of the attribute it sets. A value that type does
+  # not cast stays as given, for `ValidTarget` to refuse.
+  defp set_value(changeset, target, :argument, value) do
+    attribute =
+      Info.attribute(Target.resource(target), Ash.Changeset.get_argument(changeset, :field))
+
+    with {:ok, cast} <- Ash.Type.cast_input(attribute.type, value, attribute.constraints),
+         {:ok, dumped} <- Ash.Type.dump_to_embedded(attribute.type, cast, attribute.constraints) do
+      dumped
+    else
+      _uncastable -> value
+    end
+  end
+
+  defp set_value(changeset, _target, _field, _value), do: jsonify(changeset, :value)
 
   defp with_preset(payload, nil), do: payload
   defp with_preset(payload, preset), do: Map.put(payload, "preset", to_string(preset))

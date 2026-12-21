@@ -215,6 +215,11 @@ defmodule Varsel.Cases do
     tool :propose_reference, Proposal, :propose_reference
     tool :propose_credit, Proposal, :propose_credit
     tool :propose_affected_package, Proposal, :propose_affected_package
+    tool :propose_affected_package_change, Proposal, :propose_affected_package_change
+    tool :propose_package_channel_change, Proposal, :propose_package_channel_change
+    tool :propose_version_event_change, Proposal, :propose_version_event_change
+    tool :propose_reference_change, Proposal, :propose_reference_change
+    tool :propose_credit_change, Proposal, :propose_credit_change
     tool :propose_otp_affected_package, Proposal, :propose_otp_affected_package
     tool :propose_elixir_affected_package, Proposal, :propose_elixir_affected_package
     tool :propose_gleam_affected_package, Proposal, :propose_gleam_affected_package
@@ -377,6 +382,11 @@ defmodule Varsel.Cases do
       create Proposal, :propose_case_reference, :propose_reference
       create Proposal, :propose_case_credit, :propose_credit
       create Proposal, :propose_case_affected_package, :propose_affected_package
+      create Proposal, :propose_case_affected_package_change, :propose_affected_package_change
+      create Proposal, :propose_case_package_channel_change, :propose_package_channel_change
+      create Proposal, :propose_case_version_event_change, :propose_version_event_change
+      create Proposal, :propose_case_reference_change, :propose_reference_change
+      create Proposal, :propose_case_credit_change, :propose_credit_change
       create Proposal, :propose_case_otp_affected_package, :propose_otp_affected_package
       create Proposal, :propose_case_elixir_affected_package, :propose_elixir_affected_package
       create Proposal, :propose_case_gleam_affected_package, :propose_gleam_affected_package
@@ -604,6 +614,11 @@ defmodule Varsel.Cases do
       define :propose_reference, action: :propose_reference
       define :propose_credit, action: :propose_credit
       define :propose_affected_package, action: :propose_affected_package
+      define :propose_affected_package_change, action: :propose_affected_package_change
+      define :propose_package_channel_change, action: :propose_package_channel_change
+      define :propose_version_event_change, action: :propose_version_event_change
+      define :propose_reference_change, action: :propose_reference_change
+      define :propose_credit_change, action: :propose_credit_change
       define :propose_otp_affected_package, action: :propose_otp_affected_package
       define :propose_elixir_affected_package, action: :propose_elixir_affected_package
       define :propose_gleam_affected_package, action: :propose_gleam_affected_package

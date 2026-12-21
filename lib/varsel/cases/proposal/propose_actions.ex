@@ -22,8 +22,10 @@ defmodule Varsel.Cases.Proposal.ProposeActions do
   use Spark.Dsl.Fragment, of: Ash.Resource
 
   alias Varsel.Cases.AffectedPackage.ProgramFile
+  alias Varsel.Cases.AffectedPackage.ProposableField
   alias Varsel.Cases.PackageChannel.ChannelInput
   alias Varsel.Cases.Proposal.Changes.PackProposal
+  alias Varsel.Cases.Proposal.FieldValue
   alias Varsel.Cases.Signals
   alias Varsel.Cases.VersionEvent.EventInput
   alias Varsel.Types.CVSS
@@ -395,6 +397,90 @@ defmodule Varsel.Cases.Proposal.ProposeActions do
       argument :channels, {:array, ChannelInput}
       argument :version_events, {:array, EventInput}
       change {PackProposal, target: :affected_package, operation: :insert}
+
+      emit Signals, :proposal_opened, values: [actor_id: actor(:id)]
+    end
+
+    create :propose_affected_package_change do
+      description """
+      Proposes setting one field of an affected package that is already on the
+      case (target_id). Propose each changed field separately. To change a
+      package, use this, not propose_delete followed by a new
+      propose_affected_package. The field's description says what shape the
+      value takes. Pass null to clear repo_url or cpe.
+      """
+
+      accept [:case_id, :target_id, :reasoning]
+      argument :field, ProposableField, allow_nil?: false
+      argument :value, FieldValue, allow_nil?: true
+      change {PackProposal, target: :affected_package, operation: :set, field: :argument}
+
+      emit Signals, :proposal_opened, values: [actor_id: actor(:id)]
+    end
+
+    create :propose_package_channel_change do
+      description """
+      Proposes setting one field of a distribution channel that is already on
+      the case (target_id). Propose each changed field separately. To change a
+      channel, use this, not propose_delete followed by a new
+      propose_package_channel. The field's description says what shape the
+      value takes.
+      """
+
+      accept [:case_id, :target_id, :reasoning]
+      argument :field, Varsel.Cases.PackageChannel.ProposableField, allow_nil?: false
+      argument :value, FieldValue, allow_nil?: true
+      change {PackProposal, target: :package_channel, operation: :set, field: :argument}
+
+      emit Signals, :proposal_opened, values: [actor_id: actor(:id)]
+    end
+
+    create :propose_version_event_change do
+      description """
+      Proposes setting one field of a version boundary that is already on the
+      case (target_id). Propose each changed field separately. To change a
+      boundary, use this, not propose_delete followed by a new
+      propose_version_event. The field's description says what shape the value
+      takes.
+      """
+
+      accept [:case_id, :target_id, :reasoning]
+      argument :field, Varsel.Cases.VersionEvent.ProposableField, allow_nil?: false
+      argument :value, FieldValue, allow_nil?: true
+      change {PackProposal, target: :version_event, operation: :set, field: :argument}
+
+      emit Signals, :proposal_opened, values: [actor_id: actor(:id)]
+    end
+
+    create :propose_reference_change do
+      description """
+      Proposes setting one field of a reference that is already on the case
+      (target_id). Propose each changed field separately. To change a
+      reference, use this, not propose_delete followed by a new
+      propose_reference. The field's description says what shape the value
+      takes.
+      """
+
+      accept [:case_id, :target_id, :reasoning]
+      argument :field, Varsel.Cases.CaseReference.ProposableField, allow_nil?: false
+      argument :value, FieldValue, allow_nil?: true
+      change {PackProposal, target: :reference, operation: :set, field: :argument}
+
+      emit Signals, :proposal_opened, values: [actor_id: actor(:id)]
+    end
+
+    create :propose_credit_change do
+      description """
+      Proposes setting one field of a credit that is already on the case
+      (target_id). Propose each changed field separately. To change a credit,
+      use this, not propose_delete followed by a new propose_credit. The
+      field's description says what shape the value takes.
+      """
+
+      accept [:case_id, :target_id, :reasoning]
+      argument :field, Varsel.Cases.CaseCredit.ProposableField, allow_nil?: false
+      argument :value, FieldValue, allow_nil?: true
+      change {PackProposal, target: :credit, operation: :set, field: :argument}
 
       emit Signals, :proposal_opened, values: [actor_id: actor(:id)]
     end

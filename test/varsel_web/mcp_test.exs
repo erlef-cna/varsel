@@ -101,6 +101,50 @@ defmodule VarselWeb.McpTest do
     assert defined -- Enum.map(tools, & &1["name"]) == []
   end
 
+  test "propose_affected_package_change names the fields it sets and files a proposal", %{
+    conn: conn
+  } do
+    poc = register_user("poc", :poc)
+    {_api_key, plaintext} = create_api_key(poc)
+    case_record = open_case(poc)
+    package = add_affected_package(poc, case_record)
+
+    %{"result" => %{"tools" => tools}} =
+      conn
+      |> put_req_header("authorization", "Bearer " <> plaintext)
+      |> mcp("tools/list")
+      |> json_response(200)
+
+    assert %{
+             "inputSchema" => %{
+               "properties" => %{"input" => %{"properties" => %{"field" => field}}}
+             }
+           } =
+             Enum.find(tools, &(&1["name"] == "propose_affected_package_change"))
+
+    assert "repo_url" in field["enum"]
+    assert "program_files" in field["enum"]
+
+    %{"id" => proposal_id} =
+      conn
+      |> tool_call(plaintext, "propose_affected_package_change", %{
+        input: %{
+          case_id: case_record.id,
+          target_id: package.id,
+          field: "product",
+          value: "acme_core"
+        }
+      })
+      |> tool_result()
+
+    assert %{
+             target: :affected_package,
+             field_name: "product",
+             proposed_value: %{"value" => "acme_core"}
+           } =
+             Cases.get_case_proposal!(proposal_id, actor: poc)
+  end
+
   # The link's policy decides on the case a changeset names. The probe names
   # none, and the tool has to stay listed for the roles that may link.
   test "a supporter's tools/list carries the advisory tools", %{conn: conn} do

@@ -5,6 +5,7 @@
 defmodule Varsel.Cases.ProposalSpecializedTest do
   use Varsel.DataCase, async: true
 
+  alias Ash.Error.Invalid
   alias Varsel.Cases
   alias Varsel.Cases.Proposal
   alias Varsel.Fixtures
@@ -598,6 +599,220 @@ defmodule Varsel.Cases.ProposalSpecializedTest do
       payload = proposal.proposed_value["value"]
       assert payload["preset"] == "gleam"
       refute Map.has_key?(payload, "applications")
+    end
+  end
+
+  describe "propose_affected_package_change" do
+    test "sets the named field of an existing package once accepted", %{
+      poc: poc,
+      case: case_record
+    } do
+      package = Fixtures.add_affected_package(poc, case_record)
+
+      proposal =
+        Cases.propose_affected_package_change!(
+          %{case_id: case_record.id, target_id: package.id, field: :product, value: "acme_core"},
+          actor: poc
+        )
+
+      assert %{target: :affected_package, operation: :set, field_name: "product"} = proposal
+      assert proposal.target_id == package.id
+      assert proposal.proposed_value == %{"value" => "acme_core"}
+
+      Cases.accept_case_proposal!(proposal, %{}, actor: poc)
+
+      assert Ash.get!(Cases.AffectedPackage, package.id, authorize?: false).product == "acme_core"
+    end
+
+    test "takes a list value for program_files", %{poc: poc, case: case_record} do
+      package = Fixtures.add_affected_package(poc, case_record)
+      files = [%{"path" => "lib/acme.ex", "modules" => ["Acme"], "routines" => ["Acme.run/1"]}]
+
+      proposal =
+        Cases.propose_affected_package_change!(
+          %{case_id: case_record.id, target_id: package.id, field: :program_files, value: files},
+          actor: poc
+        )
+
+      Cases.accept_case_proposal!(proposal, %{}, actor: poc)
+
+      assert [%{path: "lib/acme.ex", modules: ["Acme"], routines: ["Acme.run/1"]}] =
+               Ash.get!(Cases.AffectedPackage, package.id, authorize?: false).program_files
+    end
+
+    test "clears repo_url with an explicit null", %{poc: poc, case: case_record} do
+      package = Fixtures.add_affected_package(poc, case_record)
+
+      proposal =
+        Cases.propose_affected_package_change!(
+          %{case_id: case_record.id, target_id: package.id, field: :repo_url, value: nil},
+          actor: poc
+        )
+
+      assert proposal.proposed_value == %{"value" => nil}
+    end
+
+    test "refuses a value the field cannot hold", %{poc: poc, case: case_record} do
+      package = Fixtures.add_affected_package(poc, case_record)
+
+      assert {:error, %Invalid{}} =
+               Cases.propose_affected_package_change(
+                 %{
+                   case_id: case_record.id,
+                   target_id: package.id,
+                   field: :repo_url,
+                   value: "http://example.com/x"
+                 },
+                 actor: poc
+               )
+    end
+
+    test "refuses a package of another case", %{poc: poc, case: case_record} do
+      other = Fixtures.open_case(poc, %{title: "Other"})
+      package = Fixtures.add_affected_package(poc, other)
+
+      assert {:error, %Invalid{}} =
+               Cases.propose_affected_package_change(
+                 %{case_id: case_record.id, target_id: package.id, field: :product, value: "x"},
+                 actor: poc
+               )
+    end
+  end
+
+  describe "change actions on a package's children and the case's rows" do
+    test "propose_package_channel_change sets a field of a channel", %{
+      poc: poc,
+      case: case_record
+    } do
+      package = Fixtures.add_affected_package(poc, case_record)
+
+      channel =
+        Cases.add_package_channel!(
+          %{
+            case_id: case_record.id,
+            affected_package_id: package.id,
+            kind: :package,
+            purl_type: "hex",
+            name: "acme_lib"
+          },
+          actor: poc
+        )
+
+      proposal =
+        Cases.propose_package_channel_change!(
+          %{case_id: case_record.id, target_id: channel.id, field: :tag_prefix, value: "v"},
+          actor: poc
+        )
+
+      assert %{target: :package_channel, operation: :set, field_name: "tag_prefix"} = proposal
+      Cases.accept_case_proposal!(proposal, %{}, actor: poc)
+
+      assert Ash.get!(Cases.PackageChannel, channel.id, authorize?: false).tag_prefix == "v"
+    end
+
+    test "propose_version_event_change sets a field of a boundary", %{poc: poc, case: case_record} do
+      package = Fixtures.add_affected_package(poc, case_record, %{repo_url: nil})
+
+      event =
+        Cases.add_version_event!(
+          %{
+            case_id: case_record.id,
+            affected_package_id: package.id,
+            event: :fixed,
+            version: "1.2.3"
+          },
+          actor: poc
+        )
+
+      proposal =
+        Cases.propose_version_event_change!(
+          %{case_id: case_record.id, target_id: event.id, field: :version, value: "1.2.4"},
+          actor: poc
+        )
+
+      Cases.accept_case_proposal!(proposal, %{}, actor: poc)
+
+      assert Ash.get!(Cases.VersionEvent, event.id, authorize?: false).version == "1.2.4"
+    end
+
+    test "propose_version_event_change refuses a malformed commit SHA", %{
+      poc: poc,
+      case: case_record
+    } do
+      package = Fixtures.add_affected_package(poc, case_record, %{repo_url: nil})
+
+      event =
+        Cases.add_version_event!(
+          %{
+            case_id: case_record.id,
+            affected_package_id: package.id,
+            event: :fixed,
+            version: "1.2.3"
+          },
+          actor: poc
+        )
+
+      assert {:error, %Invalid{}} =
+               Cases.propose_version_event_change(
+                 %{
+                   case_id: case_record.id,
+                   target_id: event.id,
+                   field: :commit_sha,
+                   value: "not-a-sha"
+                 },
+                 actor: poc
+               )
+    end
+
+    test "propose_reference_change sets a field of a reference", %{poc: poc, case: case_record} do
+      reference =
+        Cases.add_case_reference!(
+          %{case_id: case_record.id, url: "https://example.com/advisory", tags: ["patch"]},
+          actor: poc
+        )
+
+      proposal =
+        Cases.propose_reference_change!(
+          %{
+            case_id: case_record.id,
+            target_id: reference.id,
+            field: :tags,
+            value: ["vendor-advisory"]
+          },
+          actor: poc
+        )
+
+      Cases.accept_case_proposal!(proposal, %{}, actor: poc)
+
+      assert Ash.get!(Cases.CaseReference, reference.id, authorize?: false).tags == [
+               "vendor-advisory"
+             ]
+    end
+
+    test "propose_credit_change sets a field of a credit", %{poc: poc, case: case_record} do
+      credit =
+        Cases.add_case_credit!(
+          %{case_id: case_record.id, name: "Ana Lima", credit_types: [:finder]},
+          actor: poc
+        )
+
+      proposal =
+        Cases.propose_credit_change!(
+          %{
+            case_id: case_record.id,
+            target_id: credit.id,
+            field: :credit_types,
+            value: ["finder", "analyst"]
+          },
+          actor: poc
+        )
+
+      Cases.accept_case_proposal!(proposal, %{}, actor: poc)
+
+      assert Ash.get!(Cases.CaseCredit, credit.id, authorize?: false).credit_types == [
+               :finder,
+               :analyst
+             ]
     end
   end
 
