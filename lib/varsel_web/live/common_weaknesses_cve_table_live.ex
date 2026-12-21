@@ -92,15 +92,19 @@ defmodule VarselWeb.CommonWeaknessesCveTableLive do
             </tr>
           </thead>
           <tbody>
-            <tr
-              :for={record <- @page.results}
-              class="cursor-pointer hover:bg-base-300/40"
-              phx-click={JS.navigate(~p"/cves/#{record.cve_id <> ".html"}")}
-            >
+            <%!-- The summary's link stretches over the row, so a click
+                  anywhere on it is a real link click and Cmd-click opens a
+                  tab. The package links sit above it. --%>
+            <tr :for={record <- @page.results} class="relative hover:bg-base-300/40">
               <td>
-                <span class="link link-primary font-medium">{record.title || record.cve_id}</span>
+                <.link
+                  href={~p"/cves/#{record.cve_id <> ".html"}"}
+                  class="link link-primary font-medium after:absolute after:inset-0"
+                >
+                  {record.title || record.cve_id}
+                </.link>
               </td>
-              <td phx-click={%JS{}}>
+              <td class="[&_a]:relative [&_a]:z-10">
                 <div :for={purl <- record.purls || []} class="text-sm">
                   <.package_display_name purl={purl} link={true} />
                 </div>
