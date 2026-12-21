@@ -32,7 +32,9 @@ per thing you can change; pick the tool that names it:
 `propose_metric_cvss`, `propose_metric_scenario`, `propose_weakness`, `propose_impact`, `propose_impact_description`, `propose_reference`,
 `propose_credit`, `propose_affected_package` / `propose_otp_affected_package` /
 `propose_elixir_affected_package` / `propose_gleam_affected_package`, `propose_package_channel`,
-`propose_version_event`, `propose_delete`.
+`propose_version_event`, `propose_delete`, and to change a row already on the case
+`propose_affected_package_change`, `propose_package_channel_change`, `propose_version_event_change`,
+`propose_reference_change`, `propose_credit_change`.
 
 Each takes `case_id`, `reasoning`, and the typed fields for that one change. `propose_package_channel`
 and `propose_version_event` (addressing the package by `target_id`) are only for extending a package
@@ -480,9 +482,12 @@ mcp__varsel__propose_affected_package(input: {
 
 ### Correcting an accepted proposal
 
-Accepted rows are not immutable. If something turns out wrong after it has been accepted, use
-`propose_delete` with that row's `target` and `target_id` to remove it, then propose the correct
-version. Do not try to paper over a wrong affected package by adding a second one alongside it.
+Accepted rows are not immutable. To correct an accepted affected package, channel, version
+boundary, reference or credit, use its `propose_*_change` tool with the row's id as `target_id`,
+one call per wrong field. Never delete a row and propose it again to change it: the reviewer then
+has to check the whole row a second time. Use `propose_delete` with the row's `target` and
+`target_id` only for a row that should not be on the case at all. Do not try to paper over a wrong
+affected package by adding a second one alongside it.
 
 ## Step 7 - Refresh derivation, then validate
 

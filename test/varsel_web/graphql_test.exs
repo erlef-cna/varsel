@@ -327,6 +327,45 @@ defmodule VarselWeb.GraphqlTest do
       assert Ash.read!(Varsel.Cases.VulnerabilityReport, authorize?: false) == []
     end
 
+    test "proposeCaseAffectedPackageChange proposes one field of a package", %{conn: conn} do
+      poc = register_user("gql_package_poc", :poc)
+      case_record = open_case(poc)
+      package = add_affected_package(poc, case_record)
+
+      body =
+        conn
+        |> with_api_key(poc)
+        |> gql(
+          """
+          mutation($input: ProposeCaseAffectedPackageChangeInput!) {
+            proposeCaseAffectedPackageChange(input: $input) {
+              result { fieldName proposedValue }
+              errors { message }
+            }
+          }
+          """,
+          %{
+            "input" => %{
+              "caseId" => case_record.id,
+              "targetId" => package.id,
+              "field" => "PLATFORMS",
+              "value" => Jason.encode!(["linux"])
+            }
+          }
+        )
+
+      assert %{
+               "data" => %{
+                 "proposeCaseAffectedPackageChange" => %{
+                   "errors" => [],
+                   "result" => %{"fieldName" => "platforms", "proposedValue" => proposed}
+                 }
+               }
+             } = body
+
+      assert proposed == %{"value" => ["linux"]}
+    end
+
     test "setUserRole updates a user's role", %{conn: conn} do
       poc = register_user("poc", :poc)
       alice = register_user("alice")
