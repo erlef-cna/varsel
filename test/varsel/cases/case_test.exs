@@ -111,10 +111,15 @@ defmodule Varsel.Cases.CaseTest do
       :can_read,
       :can_comment,
       :can_propose,
-      :can_edit,
-      :can_triage,
-      :can_invite,
-      :can_refresh_advisory
+      :can_edit_content,
+      :can_decide_proposals,
+      :can_manage_advisory,
+      :can_push_advisory,
+      :can_refresh_advisory,
+      :can_manage_people,
+      :can_progress,
+      :can_take_cve_id,
+      :can_triage
     ]
 
     defp access(case_record, actor) do
@@ -141,14 +146,26 @@ defmodule Varsel.Cases.CaseTest do
       assert access(case_record, poc) == everything
       assert access(case_record, supporter) == everything
 
-      assert access(case_record, collaborator) ==
-               %{
-                 nothing
-                 | can_read: true,
-                   can_comment: true,
-                   can_propose: true,
-                   can_refresh_advisory: true
-               }
+      member = %{
+        nothing
+        | can_read: true,
+          can_comment: true,
+          can_propose: true,
+          can_refresh_advisory: true
+      }
+
+      assert access(case_record, collaborator) == member
+
+      # A case role does not change what a user without a global role may do.
+      for role <- [:maintainer, :coordinator] do
+        user = Fixtures.register_user("calc_#{role}")
+
+        Cases.assign_case_user!(%{case_id: case_record.id, user_id: user.id, role: role},
+          actor: poc
+        )
+
+        assert access(case_record, user) == member
+      end
 
       assert access(case_record, other_supporter) == nothing
       assert access(case_record, nil) == nothing

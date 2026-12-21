@@ -488,7 +488,7 @@ defmodule Varsel.Notifications.EmailsTest do
     end
 
     test "anyone else's states no deadline" do
-      email = invite_for(:other)
+      email = invite_for(:observer)
 
       assert email.subject == "EEF CNA: join a vulnerability case"
       refute email.text_body =~ "14 days"
@@ -501,7 +501,7 @@ defmodule Varsel.Notifications.EmailsTest do
     alias Varsel.Notifications.Emails
 
     test "names the other provider and links the account settings, in both parts" do
-      for role <- [:maintainer, :other] do
+      for role <- [:maintainer, :observer] do
         email =
           Emails.invite_email(%CaseInvite{
             email: "invitee@example.com",

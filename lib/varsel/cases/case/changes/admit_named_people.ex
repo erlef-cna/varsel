@@ -6,7 +6,8 @@ defmodule Varsel.Cases.Case.Changes.AdmitNamedPeople do
   @moduledoc """
   Turns the people an intake named by handle into the `:assignments` and
   `:invites` the case is created with: an assignment for a handle someone
-  here owns, an invite for any other.
+  here owns, an invite for any other. Each keeps the role the intake gave the
+  person, observer when it gave none.
   """
 
   use Ash.Resource.Change
@@ -35,11 +36,13 @@ defmodule Varsel.Cases.Case.Changes.AdmitNamedPeople do
   end
 
   defp admit(person, {assignments, invites}) do
+    role = person[:role] || :observer
+
     case Accounts.get_identity_for_handle(to_string(person.strategy), person.username,
            actor: Varsel.Service.identity_claim()
          ) do
       {:ok, %{user_id: user_id}} ->
-        {assignments ++ [%{user_id: user_id, note: person[:note]}], invites}
+        {assignments ++ [%{user_id: user_id, note: person[:note], role: role}], invites}
 
       _no_owner ->
         invite = %{
@@ -48,7 +51,7 @@ defmodule Varsel.Cases.Case.Changes.AdmitNamedPeople do
           email: person[:email],
           email_optional: true,
           note: person[:note],
-          role: person[:role] || :other
+          role: role
         }
 
         {assignments, invites ++ [invite]}

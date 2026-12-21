@@ -359,7 +359,7 @@ defmodule Varsel.Cases.Case do
 
       filter expr(
                id != ^arg(:case_id) and state not in [:closed, :merged] and
-                 can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                 can_triage(actor_id: ^actor(:id), actor_role: ^actor(:role))
              )
 
       prepare build(sort: [updated_at: :desc])
@@ -662,14 +662,16 @@ defmodule Varsel.Cases.Case do
         """
       end
 
-      argument :role, Varsel.Cases.CaseInvite.Role do
-        default :other
+      argument :role, Varsel.Cases.CaseRole do
+        default :observer
 
         description """
-        What the person is to the case: `maintainer` for someone who maintains
-        an affected package, `other` for anyone else. A maintainer's invite
-        email tells them the CNA may publish without a fix after 14 days with
-        no response. Ignored when the person already has an account.
+        The person's role on the case: `maintainer` for someone who maintains
+        an affected package, `observer` for a reporter or anyone else the case
+        keeps informed, `coordinator` for a POC or supporter. A maintainer's
+        invite email tells them the CNA may publish without a fix after 14 days
+        with no response. A POC or supporter given `observer` becomes a
+        coordinator.
         """
       end
 
@@ -1104,10 +1106,18 @@ defmodule Varsel.Cases.Case do
       authorize_if expr(can_read(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
-    policy action([:edit, :apply_proposal, :request_review, :refresh_derivation]) do
+    policy action([:edit, :apply_proposal, :refresh_derivation]) do
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
-      authorize_if expr(can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+      authorize_if expr(can_edit_content(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+    end
+
+    # Requesting review and reopening move a case between drafting and review,
+    # which is work rather than a CNA decision.
+    policy action([:request_review, :reopen]) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless actor_attribute_equals(:role, :supporter)
+      authorize_if expr(can_progress(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     policy action([:edit, :apply_proposal, :report_to_github]) do
@@ -1140,15 +1150,7 @@ defmodule Varsel.Cases.Case do
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_if expr(not is_nil(^arg(:cve_record_id)))
       forbid_unless actor_attribute_equals(:role, :supporter)
-      authorize_if expr(can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role)))
-    end
-
-    # Reopening puts a case back into drafting, which is work rather than a
-    # CNA decision, so an assigned supporter may do it.
-    policy action(:reopen) do
-      authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
-      authorize_if expr(can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+      authorize_if expr(can_take_cve_id(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     # The rest of the lifecycle — approving and publishing above all — is the
@@ -1166,10 +1168,16 @@ defmodule Varsel.Cases.Case do
       authorize_if actor_attribute_equals(:role, :poc)
     end
 
-    policy action([:grant_access, :report_to_github]) do
+    policy action(:grant_access) do
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
-      authorize_if expr(can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+      authorize_if expr(can_manage_people(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+    end
+
+    policy action(:report_to_github) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless actor_attribute_equals(:role, :supporter)
+      authorize_if expr(can_manage_advisory(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     # Whether the CNA takes a reported case on is a CNA decision.
@@ -1200,7 +1208,7 @@ defmodule Varsel.Cases.Case do
       forbid_unless signal_in(Signals, :case_merged)
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
-      authorize_if expr(can_edit(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+      authorize_if expr(can_triage(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     # Withdrawal belongs to the reporter alone. A POC rejects instead.
@@ -1644,7 +1652,7 @@ defmodule Varsel.Cases.Case do
 
     # Writing needs a role as well as an assignment: an assigned user without
     # one proposes instead.
-    calculate :can_edit,
+    calculate :can_edit_content,
               :boolean,
               expr(
                 not is_nil(^arg(:actor_role)) and
@@ -1652,7 +1660,61 @@ defmodule Varsel.Cases.Case do
                      (^arg(:actor_role) == :supporter and
                         exists(assignments, user_id == ^arg(:actor_id))))
               ) do
-      description "Whether the user may change the case and its facts directly: a POC, or a supporter assigned to it."
+      description """
+      Whether the user may change the case and its facts directly, and
+      refresh their derivation: a POC, or a supporter assigned to it.
+      """
+
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+
+    calculate :can_decide_proposals,
+              :boolean,
+              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description "Whether the user may accept or decline the case's proposals: a POC, or a supporter assigned to it."
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+
+    calculate :can_manage_advisory,
+              :boolean,
+              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description """
+      Whether the user may report the case to GitHub, link or unlink its
+      advisory, and pull the advisory onto the case: a POC, or a supporter
+      assigned to it.
+      """
+
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+
+    calculate :can_manage_people,
+              :boolean,
+              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description "Whether the user may give people access to the case and withdraw its invites: a POC, or a supporter assigned to it."
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+
+    calculate :can_progress,
+              :boolean,
+              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description "Whether the user may request review of the case and reopen it: a POC, or a supporter assigned to it."
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+
+    calculate :can_take_cve_id,
+              :boolean,
+              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description "Whether the user may give the case the next free CVE ID: a POC, or a supporter assigned to it."
       public? true
       argument :actor_id, :uuid, allow_nil?: true
       argument :actor_role, :atom, allow_nil?: true
@@ -1660,17 +1722,12 @@ defmodule Varsel.Cases.Case do
 
     calculate :can_triage,
               :boolean,
-              expr(can_edit(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
-      description "Whether the user may decide if the CNA takes the case on: a POC, or a supporter assigned to it."
-      public? true
-      argument :actor_id, :uuid, allow_nil?: true
-      argument :actor_role, :atom, allow_nil?: true
-    end
+              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description """
+      Whether the user may decide if the CNA takes the case on, and merge or
+      split it: a POC, or a supporter assigned to it.
+      """
 
-    calculate :can_invite,
-              :boolean,
-              expr(can_edit(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
-      description "Whether the user may invite people to the case and withdraw its invites: a POC, or a supporter assigned to it."
       public? true
       argument :actor_id, :uuid, allow_nil?: true
       argument :actor_role, :atom, allow_nil?: true
@@ -1691,7 +1748,7 @@ defmodule Varsel.Cases.Case do
     calculate :can_push_advisory,
               :boolean,
               expr(
-                can_edit(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role)) or
+                can_manage_advisory(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role)) or
                   (is_nil(^arg(:actor_role)) and exists(assignments, user_id == ^arg(:actor_id)) and
                      github_advisory_link.reached_by_user(user_id: ^arg(:actor_id)))
               ) do

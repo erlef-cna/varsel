@@ -155,8 +155,10 @@ exist yet; no option fixes it. Ask about the parent instead —
 write.
 
 **Who may do what on a case lives in calculations on `Case`:** `can_read`,
-`can_comment`, `can_propose`, `can_edit`, `can_triage`, `can_invite`,
-`can_refresh_advisory` and `content_editable`. Policies call them with
+`can_comment`, `can_propose`, `can_edit_content`, `can_decide_proposals`,
+`can_manage_advisory`, `can_push_advisory`, `can_refresh_advisory`,
+`can_manage_people`, `can_progress`, `can_take_cve_id`, `can_triage` and
+`content_editable`. Each is named after what it grants. Policies call them with
 `actor_id: ^actor(:id), actor_role: ^actor(:role)`, as `case.can_read(...)`
 from a child row. Change a rule in the calculation, never in a policy.
 

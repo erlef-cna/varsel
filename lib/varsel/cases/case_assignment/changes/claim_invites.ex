@@ -7,8 +7,8 @@ defmodule Varsel.Cases.CaseAssignment.Changes.ClaimInvites do
   Turns the invites naming a handle into assignments, for the sign-in that
   proved the account owns it.
 
-  Each invite becomes an assignment on its own case, carrying its note, and
-  is then withdrawn. A handle with no invites waiting does nothing.
+  Each invite becomes an assignment on its own case, carrying its note and
+  role, and is then withdrawn. A handle with no invites waiting does nothing.
   """
 
   use Ash.Resource.Actions.Implementation
@@ -33,7 +33,7 @@ defmodule Varsel.Cases.CaseAssignment.Changes.ClaimInvites do
 
   defp claim(invite, user_id, opts) do
     Cases.assign_case_user!(
-      %{case_id: invite.case_id, user_id: user_id, note: invite.note},
+      %{case_id: invite.case_id, user_id: user_id, note: invite.note, role: invite.role},
       opts
     )
 

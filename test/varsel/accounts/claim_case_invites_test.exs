@@ -65,6 +65,21 @@ defmodule Varsel.Accounts.ClaimCaseInvitesTest do
     assert Cases.list_case_invites!(actor: poc) == []
   end
 
+  test "the assignment keeps the role the invite named", %{poc: poc, case: case_record} do
+    Cases.invite_to_case!(
+      %{case_id: case_record.id, strategy: :github, username: "newcomer", role: :maintainer},
+      actor: poc
+    )
+
+    newcomer = Fixtures.register_user("newcomer")
+
+    assert [%{role: :maintainer}] =
+             case_record
+             |> Ash.load!(:assignments, actor: poc)
+             |> Map.fetch!(:assignments)
+             |> Enum.filter(&(&1.user_id == newcomer.id))
+  end
+
   test "the match ignores casing", %{poc: poc, case: case_record} do
     Cases.invite_to_case!(
       %{case_id: case_record.id, strategy: :github, username: "OctoCat"},

@@ -54,7 +54,7 @@ defmodule Varsel.Cases.Case.Changes.InheritFromSource do
 
   defp assignments(source, %{users: users}) do
     for assignment <- source.assignments, assignment.user_id not in users do
-      %{user_id: assignment.user_id, note: assignment.note}
+      %{user_id: assignment.user_id, note: assignment.note, role: assignment.role}
     end
   end
 

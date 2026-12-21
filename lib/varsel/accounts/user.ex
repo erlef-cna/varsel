@@ -26,6 +26,7 @@ defmodule Varsel.Accounts.User do
 
   alias AshAuthentication.Checks.AshAuthenticationInteraction
   alias AshOban.Checks.AshObanInteraction
+  alias Varsel.Accounts.Signals
   alias Varsel.Accounts.User.Changes.ApplyProviderProfile
   alias Varsel.Accounts.User.Changes.RepointToMergeTarget
   alias Varsel.Accounts.User.Changes.ResolveOauthIdentity
@@ -84,11 +85,19 @@ defmodule Varsel.Accounts.User do
     field_policy [
       :notification_email,
       :identity_emails,
-      :role,
       :notification_email_mode,
       :notification_preferences
     ] do
       authorize_if actor_attribute_equals(:system, :release_console)
+      authorize_if actor_attribute_equals(:role, :poc)
+      authorize_if expr(id == ^actor(:id))
+      authorize_if accessing_from(UserIdentity, :user)
+      authorize_if accessing_from(GitHubManualRequest, :user)
+    end
+
+    field_policy :role do
+      authorize_if actor_attribute_equals(:system, :release_console)
+      authorize_if actor_attribute_equals(:system, :case_roles)
       authorize_if actor_attribute_equals(:role, :poc)
       authorize_if expr(id == ^actor(:id))
       authorize_if accessing_from(UserIdentity, :user)
@@ -326,6 +335,8 @@ defmodule Varsel.Accounts.User do
     update :set_role do
       description "Sets a user's role. Restricted to POCs and the release console."
       accept [:role]
+
+      emit Signals, :role_changed, fields: [user_id: :id]
     end
 
     update :set_credit do
@@ -430,6 +441,9 @@ defmodule Varsel.Accounts.User do
       # The credit resolution reads the account a handle names for the credit
       # it asked for (`Varsel.Cases.CaseCredit.Changes.ResolveCreditedUser`).
       authorize_if actor_attribute_equals(:system, :identity_claim)
+      # The case-role default reads the role of the user being assigned
+      # (`Varsel.Cases.CaseAssignment.Changes.CoordinatorForStaff`).
+      authorize_if actor_attribute_equals(:system, :case_roles)
       authorize_if actor_attribute_equals(:role, :poc)
       authorize_if expr(id == ^actor(:id))
       # Users are also visible when loaded through a row the actor can read
@@ -615,7 +629,7 @@ defmodule Varsel.Accounts.User do
   end
 
   signals_in do
-    from Varsel.Accounts.Signals do
+    from Signals do
       # Unique by person, so a second sign-in adds no job while one is pending.
       on :github_identity_linked, :sync_github_installations,
         get_by: [id: :user_id],

@@ -25,12 +25,20 @@ defmodule Varsel.Service do
   `actor_attribute_equals(:system, ...)`.
   """
   @type system() ::
-          system_github_comment_sync()
+          system_case_roles()
+          | system_github_comment_sync()
           | system_github_manual()
           | system_github_public_read()
           | system_hexpm_intake()
           | system_identity_claim()
           | system_release_console()
+
+  @typedoc """
+  Reads the global role of a user being assigned to a case, for
+  `Varsel.Cases.CaseAssignment` to make a POC or supporter a coordinator
+  rather than an observer. It reads nothing else.
+  """
+  @type system_case_roles() :: :case_roles
 
   @typedoc """
   The comment poll of `Varsel.Cases.GitHubAdvisoryLink`. It reads the
@@ -73,6 +81,10 @@ defmodule Varsel.Service do
   @type system_release_console() :: :release_console
 
   @type t() :: %__MODULE__{system: system(), role: :system}
+
+  @doc "The actor that reads the global role of a user being assigned to a case."
+  @spec case_roles() :: t()
+  def case_roles, do: %__MODULE__{system: :case_roles}
 
   @doc "The actor the GitHub advisory comment poll runs as."
   @spec github_comment_sync() :: t()

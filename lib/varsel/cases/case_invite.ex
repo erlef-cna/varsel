@@ -34,8 +34,8 @@ defmodule Varsel.Cases.CaseInvite do
   alias Varsel.Cases.CaseInvite.Changes.DeliverInvite
   alias Varsel.Cases.CaseInvite.Changes.ResolveContact
   alias Varsel.Cases.CaseInvite.EmailStatus
-  alias Varsel.Cases.CaseInvite.Role
   alias Varsel.Cases.CaseInvite.Strategy
+  alias Varsel.Cases.CaseRole
 
   postgres do
     table "case_invites"
@@ -206,7 +206,7 @@ defmodule Varsel.Cases.CaseInvite do
       authorize_if signal_in(Varsel.Cases.Signals, :case_closed)
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
-      authorize_if expr(case.can_invite(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+      authorize_if expr(case.can_manage_people(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     # Inviting stays with people, apart from those a report's intake named.
@@ -215,7 +215,12 @@ defmodule Varsel.Cases.CaseInvite do
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
 
-      authorize_if expr(exists(case, can_invite(actor_id: ^actor(:id), actor_role: ^actor(:role))))
+      authorize_if expr(
+                     exists(
+                       case,
+                       can_manage_people(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                     )
+                   )
     end
 
     policy action(:send_email) do
@@ -261,10 +266,10 @@ defmodule Varsel.Cases.CaseInvite do
       public? true
     end
 
-    attribute :role, Role do
-      description "What the person is to the case. A maintainer's invite email states the non-response policy."
+    attribute :role, CaseRole do
+      description "The role the person takes on the case once they accept. A maintainer's invite email states the non-response policy."
       allow_nil? false
-      default :other
+      default :observer
       public? true
     end
 

@@ -44,7 +44,10 @@ defmodule Varsel.Cases.Case.Changes.GrantAccess do
 
     case Accounts.get_identity_for_handle(to_string(strategy), username, actor: Varsel.Service.identity_claim()) do
       {:ok, %{user_id: user_id}} ->
-        Cases.assign_case_user(%{case_id: case_id, user_id: user_id}, opts)
+        Cases.assign_case_user(
+          %{case_id: case_id, user_id: user_id, role: Changeset.get_argument(changeset, :role)},
+          opts
+        )
 
       _no_owner ->
         invite(changeset, case_id, strategy, username, opts)
