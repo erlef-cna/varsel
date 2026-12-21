@@ -114,19 +114,13 @@ defmodule VarselWeb.CveListLiveTest do
     refute has_element?(lv, "p.mt-6", "Machine-readable")
   end
 
-  test "rows click through to the public detail page", %{conn: conn} do
+  test "a row's title is a real link to the public detail page", %{conn: conn} do
     published("CVE-2025-0001", "Alpha")
 
     {:ok, lv, _html} = live(conn, ~p"/cves")
 
-    # /cves/:cve_id is a controller page, so the JS.navigate click-through
-    # surfaces as a redirect out of the LiveView.
-    {:error, {_kind, %{to: to}}} =
-      lv
-      |> element("tbody tr[phx-click]")
-      |> render_click()
-
-    assert to == "/cves/CVE-2025-0001.html"
+    assert has_element?(lv, ~s{tbody tr a[href="/cves/CVE-2025-0001.html"]}, "Alpha")
+    refute has_element?(lv, "tbody tr[phx-click]")
   end
 
   test "live search narrows the results", %{conn: conn} do
