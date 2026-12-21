@@ -21,6 +21,12 @@ defmodule Varsel.Cases.CaseRole do
       coordinator: "Coordinates the case for the CNA: a POC or a supporter."
     ]
 
+  @doc "The word the case's people list shows for a role."
+  @spec label(t()) :: String.t()
+  def label(:observer), do: "Observer"
+  def label(:maintainer), do: "Maintainer"
+  def label(:coordinator), do: "Coordinator"
+
   @impl AshGraphql.Type
   def graphql_type(_constraints), do: :case_role
 

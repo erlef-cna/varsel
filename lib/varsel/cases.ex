@@ -324,6 +324,7 @@ defmodule Varsel.Cases do
 
       create CaseAssignment, :assign_case_user, :assign
       destroy CaseAssignment, :unassign_case_user, :unassign
+      update CaseAssignment, :set_case_assignment_role, :set_role
 
       create AffectedPackage, :add_affected_package, :add
       create AffectedPackage, :add_otp_affected_package, :add_otp
@@ -472,6 +473,7 @@ defmodule Varsel.Cases do
 
       define :assign_case_user, action: :assign
       define :unassign_case_user, action: :unassign
+      define :set_case_assignment_role, action: :set_role, args: [:role]
     end
 
     resource CaseInvite do

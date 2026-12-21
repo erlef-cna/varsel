@@ -84,8 +84,10 @@ drafts most of the record as suggestions, and you review and decide.
    Mark someone who maintains an affected package as a *Maintainer*: their
    invite email asks them to respond, says no fix is needed to start, and
    says we may publish without one after 14 days of silence, as the
-   [maintainer process](/maintainer-process) states. Everyone else gets a
-   plain invite. Hex.pm reports mark the package's maintainers for you.
+   [maintainer process](/maintainer-process) states. Everyone else is an
+   *Observer* with a plain invite, and Points of Contact and supporters are
+   *Coordinators*. The people panel changes a role later. Hex.pm reports
+   mark the package's maintainers for you.
 
    When the repository takes private vulnerability reports, also report the
    case to its maintainers from the **GitHub** tab; see

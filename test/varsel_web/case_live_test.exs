@@ -3237,21 +3237,40 @@ defmodule VarselWeb.CaseLiveTest do
       assert lv |> element("#suggestion-#{proposal.id}-thread") |> render() =~ "sounds reasonable"
     end
 
-    test "People lists real assignment rows with a role word, avatar first", %{
+    test "People lists real assignment rows with their case role, avatar first", %{
       conn: conn,
       poc: poc,
       supporter: supporter
     } do
       # Opening the case assigns the POC who opened it.
       case_record = Fixtures.open_case(poc)
-      Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
 
-      {:ok, _lv, html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+      supporter_assignment =
+        Cases.assign_case_user!(%{case_id: case_record.id, user_id: supporter.id}, actor: poc)
 
-      assert html =~ "POC"
-      assert html =~ "Supporter"
+      {:ok, lv, html} = conn |> log_in(supporter) |> live(~p"/cases/#{case_record.id}")
+
+      [poc_assignment] = case_record |> assignments(poc) |> Enum.filter(&(&1.user_id == poc.id))
+
+      for assignment <- [poc_assignment, supporter_assignment] do
+        assert has_element?(
+                 lv,
+                 "#assignment-role-form-#{assignment.id} option[selected]",
+                 "Coordinator"
+               )
+      end
+
       assert html =~ poc.name
       assert html =~ supporter.name
+
+      # A user's global role is POC-or-self: the supporter sees their own.
+      assert has_element?(lv, "#person-global-role-#{supporter_assignment.id}", "Supporter")
+      refute has_element?(lv, "#person-global-role-#{poc_assignment.id}")
+
+      {:ok, poc_lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+
+      assert has_element?(poc_lv, "#person-global-role-#{poc_assignment.id}", "POC")
+      assert has_element?(poc_lv, "#person-global-role-#{supporter_assignment.id}", "Supporter")
     end
   end
 
@@ -3311,6 +3330,21 @@ defmodule VarselWeb.CaseLiveTest do
 
       assert render(lv) =~ supporter.name
       assert [_poc_assignment, _supporter] = assignments(case_record, poc)
+    end
+
+    test "a POC picks someone with an account in a case role", %{conn: conn, poc: poc} do
+      member = Fixtures.register_user("case_live_picked_maintainer")
+      case_record = Fixtures.open_case(poc)
+      lv = open_picker(conn, poc, case_record)
+
+      lv
+      |> form("#assign-user-form", %{"user_id" => member.id, "role" => "maintainer"})
+      |> render_submit()
+
+      assert [%{role: :maintainer}] =
+               case_record |> assignments(poc) |> Enum.filter(&(&1.user_id == member.id))
+
+      assert render(lv) =~ member.name
     end
 
     # Role first, then name, so the people usually picked lead the list; the
@@ -3516,7 +3550,61 @@ defmodule VarselWeb.CaseLiveTest do
       })
 
       assert [%{id: id, role: :maintainer}] = Cases.list_case_invites!(actor: poc)
-      assert has_element?(lv, "#invite-role-#{id}")
+      assert has_element?(lv, "#invite-role-#{id}", "Maintainer")
+    end
+
+    test "the inviter can name the person a coordinator", %{conn: conn, poc: poc} do
+      case_record = Fixtures.open_case(poc)
+      lv = open_picker(conn, poc, case_record)
+
+      grant(lv, %{
+        "strategy" => "github",
+        "username" => "hermit",
+        "skip_email" => "true",
+        "role" => "coordinator"
+      })
+
+      assert [%{id: id, role: :coordinator}] = Cases.list_case_invites!(actor: poc)
+      assert has_element?(lv, "#invite-role-#{id}", "Coordinator")
+    end
+
+    test "a POC changes someone's case role", %{conn: conn, poc: poc} do
+      member = Fixtures.register_user("case_live_role_member")
+      case_record = Fixtures.open_case(poc)
+
+      assignment =
+        Cases.assign_case_user!(%{case_id: case_record.id, user_id: member.id}, actor: poc)
+
+      {:ok, lv, _html} = conn |> log_in(poc) |> live(~p"/cases/#{case_record.id}")
+
+      lv
+      |> form("#assignment-role-form-#{assignment.id}", %{"role" => "maintainer"})
+      |> render_change()
+
+      assert [%{role: :maintainer}] =
+               case_record |> assignments(poc) |> Enum.filter(&(&1.user_id == member.id))
+
+      assert has_element?(
+               lv,
+               "#assignment-role-form-#{assignment.id} option[selected]",
+               "Maintainer"
+             )
+    end
+
+    test "someone with no role sees each person's case role but cannot change it", %{
+      conn: conn,
+      poc: poc
+    } do
+      member = Fixtures.register_user("case_live_role_observer")
+      case_record = Fixtures.open_case(poc)
+
+      assignment =
+        Cases.assign_case_user!(%{case_id: case_record.id, user_id: member.id}, actor: poc)
+
+      {:ok, lv, _html} = conn |> log_in(member) |> live(~p"/cases/#{case_record.id}")
+
+      assert has_element?(lv, "#assignment-role-#{assignment.id}", "Observer")
+      refute has_element?(lv, "#assignment-role-form-#{assignment.id}")
     end
 
     test "an unknown handle is reported on the username field, and nothing is added", %{
