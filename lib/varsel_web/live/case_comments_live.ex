@@ -18,32 +18,46 @@ defmodule VarselWeb.CaseCommentsLive do
   A comment written here goes the other way when its author asks: the form
   offers to write it to the advisory as well.
 
+  A comment may carry files, which the stream offers as downloads.
+
   Typing `@` in the form offers the people in the case to mention. The
   people a reader may see are the case's assignees and everyone who wrote in
   it, and for a POC every POC too.
   """
   use VarselWeb, :live_view
 
-  import VarselWeb.CaseComponents, only: [case_header: 1, comment_card: 1]
+  import VarselWeb.CaseComponents, only: [attachment_input: 1, case_header: 1, comment_card: 1]
 
   alias Varsel.Accounts
+  alias Varsel.Cases.Attachment
   alias Varsel.Cases.Comment
   alias VarselWeb.CaseLifecycle
+  alias VarselWeb.LiveAttachments
 
   @impl Phoenix.LiveView
   def mount(%{"id" => id}, _session, socket) do
     socket =
-      CaseLifecycle.mount(socket, id,
+      socket
+      |> CaseLifecycle.mount(id,
         load: [
           :cve_id,
           :cve_record,
           :github_advisory_link,
           assignments: [user: [:display_name]],
           proposals: [author: [:display_name]],
-          comments: [author: [:avatar_url, :display_name], reactions: [user: [:display_name]]]
+          comments: [
+            author: [:avatar_url, :display_name],
+            reactions: [user: [:display_name]],
+            attachments: [:filename, :content_type, :byte_size]
+          ]
         ],
         after_fetch: &after_fetch/2,
         marks_read: [:comment_posted, :mentioned]
+      )
+      |> allow_upload(:attachments,
+        accept: :any,
+        max_entries: 10,
+        max_file_size: Attachment.max_file_size()
       )
 
     {:ok, socket}
@@ -87,15 +101,25 @@ defmodule VarselWeb.CaseCommentsLive do
   end
 
   def handle_event("post_comment", %{"form" => params}, socket) do
-    params = Map.put(params, "case_id", socket.assigns.case_record.id)
+    params =
+      params
+      |> Map.put("case_id", socket.assigns.case_record.id)
+      |> Map.put("attachments", LiveAttachments.take(socket, :attachments))
 
     case AshPhoenix.Form.submit(socket.assigns.form, params: params) do
       {:ok, _comment} ->
-        {:noreply, assign(socket, :form, comment_form(socket.assigns.current_user))}
+        {:noreply,
+         socket
+         |> LiveAttachments.clear(:attachments)
+         |> assign(:form, comment_form(socket.assigns.current_user))}
 
       {:error, form} ->
         {:noreply, assign(socket, :form, form)}
     end
+  end
+
+  def handle_event("cancel_attachment", %{"ref" => ref}, socket) do
+    {:noreply, cancel_upload(socket, :attachments, ref)}
   end
 
   # The comment create policy reaches the actor through the case's
@@ -168,12 +192,18 @@ defmodule VarselWeb.CaseCommentsLive do
               mentionable={@mentionable}
               viewer_id={@current_user.id}
             />
+            <.attachment_input
+              upload={@uploads.attachments}
+              errors={translate_errors(@form.errors, :attachments)}
+            />
             <.input
               :if={cross_postable?(@case_record)}
               field={@form[:cross_post]}
               type="checkbox"
             >
-              <:label>Also post this comment on the linked GitHub advisory</:label>
+              <:label>
+                Also post this comment on the linked GitHub advisory. Attached files stay here.
+              </:label>
             </.input>
             <button type="submit" class="btn btn-eef btn-sm" phx-disable-with="Posting…">
               Comment

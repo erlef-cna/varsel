@@ -25,7 +25,8 @@ defmodule VarselWeb.CaseReportsLive do
           vulnerability_reports: [
             :reporter_username,
             reporter: [:avatar_url, :display_name],
-            cases: [:state, :accepted_at]
+            cases: [:state, :accepted_at],
+            attachments: [:filename, :content_type, :byte_size]
           ]
         ],
         after_fetch: &after_fetch/2

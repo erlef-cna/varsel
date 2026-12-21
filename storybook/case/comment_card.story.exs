@@ -190,6 +190,61 @@ defmodule VarselWeb.Storybook.Case.CommentCard do
         }
       },
       %Variation{
+        id: :attachments,
+        description: """
+        Files under the body, with the warning, a download button each, and
+        "Download all" for more than one.
+        """,
+        attributes: %{
+          row_id: "comment-attachments",
+          comment:
+            comment(%{
+              body: "Logs from the crash attached.",
+              attachments: [
+                %{
+                  id: "att-1",
+                  filename: "crash.log",
+                  content_type: "text/plain",
+                  byte_size: 18_432
+                },
+                %{
+                  id: "att-2",
+                  filename: "core-dump.bin",
+                  content_type: "application/octet-stream",
+                  byte_size: 912_000
+                }
+              ]
+            })
+        }
+      },
+      %Variation{
+        id: :attachments_link,
+        description: "In the workspace rail the card links to its files on the Comments tab.",
+        attributes: %{
+          row_id: "comment-attachments-link",
+          collapsible: true,
+          attachments_href: "#comment-attachments",
+          comment:
+            comment(%{
+              body: "Logs from the crash attached.",
+              attachments: [
+                %{
+                  id: "att-1",
+                  filename: "crash.log",
+                  content_type: "text/plain",
+                  byte_size: 18_432
+                },
+                %{
+                  id: "att-2",
+                  filename: "core-dump.bin",
+                  content_type: "application/octet-stream",
+                  byte_size: 912_000
+                }
+              ]
+            })
+        }
+      },
+      %Variation{
         id: :long_quiet,
         description: "An older comment falls back to an absolute date.",
         attributes: %{

@@ -12,7 +12,8 @@ defmodule Varsel.Cases.Comment.Changes.CrossPostToGitHub do
   to them. Otherwise it runs with the installation token, which GitHub
   attributes to the App, and the body names the author instead. Every body
   carries the address of the case, since the discussion continues there. A
-  mention reaches GitHub as the name it carries.
+  mention reaches GitHub as the name it carries. Attached files stay here,
+  and the body says so.
 
   The write runs before the comment is stored and a refusal fails the action,
   so the case never shows a comment the advisory does not hold. An author who
@@ -134,9 +135,20 @@ defmodule Varsel.Cases.Comment.Changes.CrossPostToGitHub do
     link =
       "[Cross-posted from the EEF CNA case](#{url(~p"/cases/#{Changeset.get_attribute(changeset, :case_id)}")})"
 
-    case author do
-      nil -> "\n\n<sub>#{link}</sub>"
-      name -> "\n\n<sub>#{link}, written by #{name}</sub>"
+    line =
+      case author do
+        nil -> link
+        name -> "#{link}, written by #{name}"
+      end
+
+    "\n\n<sub>#{line}#{files_note(changeset)}</sub>"
+  end
+
+  defp files_note(changeset) do
+    case changeset |> Changeset.get_argument(:attachments) |> List.wrap() do
+      [] -> ""
+      [_file] -> ". Its attached file is available on the EEF CNA case only."
+      _files -> ". Its attached files are available on the EEF CNA case only."
     end
   end
 

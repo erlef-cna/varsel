@@ -1,0 +1,236 @@
+{
+  "attributes": [
+    {
+      "allow_nil?": false,
+      "default": "fragment(\"gen_random_uuid()\")",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": true,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "id",
+      "type": "uuid"
+    },
+    {
+      "allow_nil?": false,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "filename",
+      "type": "text"
+    },
+    {
+      "allow_nil?": false,
+      "default": "\"application/octet-stream\"",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "content_type",
+      "type": "text"
+    },
+    {
+      "allow_nil?": false,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "data",
+      "type": "binary"
+    },
+    {
+      "allow_nil?": false,
+      "default": "fragment(\"(now() AT TIME ZONE 'utc')\")",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "inserted_at",
+      "type": "utc_datetime_usec"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": {
+        "deferrable": false,
+        "destination_attribute": "id",
+        "destination_attribute_default": null,
+        "destination_attribute_generated": null,
+        "index?": false,
+        "index_where": null,
+        "match_tenant?": false,
+        "match_type": null,
+        "match_with": null,
+        "multitenancy": {
+          "attribute": null,
+          "global": null,
+          "strategy": null
+        },
+        "name": "attachments_comment_id_fkey",
+        "on_delete": "delete",
+        "on_update": null,
+        "primary_key?": true,
+        "schema": "public",
+        "table": "case_comments"
+      },
+      "scale": null,
+      "size": null,
+      "source": "comment_id",
+      "type": "uuid"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": {
+        "deferrable": false,
+        "destination_attribute": "id",
+        "destination_attribute_default": null,
+        "destination_attribute_generated": null,
+        "index?": false,
+        "index_where": null,
+        "match_tenant?": false,
+        "match_type": null,
+        "match_with": null,
+        "multitenancy": {
+          "attribute": null,
+          "global": null,
+          "strategy": null
+        },
+        "name": "attachments_vulnerability_report_id_fkey",
+        "on_delete": "delete",
+        "on_update": null,
+        "primary_key?": true,
+        "schema": "public",
+        "table": "vulnerability_reports"
+      },
+      "scale": null,
+      "size": null,
+      "source": "vulnerability_report_id",
+      "type": "uuid"
+    }
+  ],
+  "base_filter": null,
+  "check_constraints": [
+    {
+      "attribute": [
+        "comment_id"
+      ],
+      "base_filter": null,
+      "check": "num_nonnulls(comment_id, vulnerability_report_id) = 1",
+      "name": "attachments_one_owner"
+    }
+  ],
+  "create_table_options": null,
+  "custom_indexes": [
+    {
+      "all_tenants?": false,
+      "concurrently": false,
+      "error_fields": [
+        "comment_id"
+      ],
+      "fields": [
+        {
+          "type": "atom",
+          "value": "comment_id"
+        }
+      ],
+      "include": null,
+      "include_base_filter?": true,
+      "message": null,
+      "name": null,
+      "nulls_distinct": true,
+      "prefix": null,
+      "table": null,
+      "unique": false,
+      "using": null,
+      "where": null
+    },
+    {
+      "all_tenants?": false,
+      "concurrently": false,
+      "error_fields": [
+        "vulnerability_report_id"
+      ],
+      "fields": [
+        {
+          "type": "atom",
+          "value": "vulnerability_report_id"
+        }
+      ],
+      "include": null,
+      "include_base_filter?": true,
+      "message": null,
+      "name": null,
+      "nulls_distinct": true,
+      "prefix": null,
+      "table": null,
+      "unique": false,
+      "using": null,
+      "where": null
+    }
+  ],
+  "custom_statements": [
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "ALTER TABLE attachments DROP COLUMN IF EXISTS byte_size",
+      "global?": false,
+      "name": "add_byte_size",
+      "up": "ALTER TABLE attachments\nADD COLUMN byte_size bigint NOT NULL GENERATED ALWAYS AS (octet_length(data)) STORED,\nADD CONSTRAINT attachments_max_file_size CHECK (byte_size <= 1048576)\n"
+    },
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "ALTER TABLE attachments DROP COLUMN IF EXISTS sha256",
+      "global?": false,
+      "name": "add_sha256",
+      "up": "ALTER TABLE attachments\nADD COLUMN sha256 text NOT NULL GENERATED ALWAYS AS (encode(sha256(data), 'hex')) STORED\n"
+    },
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "DROP FUNCTION IF EXISTS attachments_check_total_size()",
+      "global?": false,
+      "name": "add_max_total_size",
+      "up": "CREATE FUNCTION attachments_check_total_size() RETURNS trigger\nLANGUAGE plpgsql AS $$\nBEGIN\n  IF (SELECT sum(byte_size) FROM attachments\n      WHERE comment_id IS NOT DISTINCT FROM NEW.comment_id\n        AND vulnerability_report_id IS NOT DISTINCT FROM NEW.vulnerability_report_id)\n     > 8388608 THEN\n    RAISE EXCEPTION 'attachments of one comment or report hold more than 8388608 bytes'\n      USING ERRCODE = 'check_violation', CONSTRAINT = 'attachments_max_total_size';\n  END IF;\n  RETURN NULL;\nEND;\n$$\n"
+    },
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "DROP TRIGGER IF EXISTS attachments_max_total_size ON attachments",
+      "global?": false,
+      "name": "add_max_total_size_trigger",
+      "up": "CREATE CONSTRAINT TRIGGER attachments_max_total_size\nAFTER INSERT OR UPDATE OF data, comment_id, vulnerability_report_id ON attachments\nFOR EACH ROW EXECUTE FUNCTION attachments_check_total_size()\n"
+    }
+  ],
+  "has_create_action": true,
+  "hash": "EA77DDAB8F3463B0CDEB51DC4AEBBD9ADDC08480D4254C8F15429727623DBFBB",
+  "identities": [],
+  "multitenancy": {
+    "attribute": null,
+    "global": null,
+    "strategy": null
+  },
+  "repo": "Elixir.Varsel.Repo",
+  "schema": null,
+  "table": "attachments",
+  "temporal": null
+}

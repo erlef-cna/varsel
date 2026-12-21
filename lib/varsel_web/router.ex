@@ -24,6 +24,10 @@ defmodule VarselWeb.Router do
     plug Maintenance, :refuse
     plug ApiKeyAuth
     plug OauthBearerAuth, oauth2_server: Varsel.Oauth2Server, scope: "gql", resource: :gql
+    # Multipart writes each file to a temp file, so it is parsed only once a
+    # credential was accepted. The length fits attachments of
+    # `Varsel.Cases.Attachment.max_total_size/0` bytes and the operation.
+    plug Plug.Parsers, parsers: [{:multipart, length: 10_000_000}], pass: ["*/*"]
     plug AshGraphql.Plug
   end
 
@@ -182,6 +186,7 @@ defmodule VarselWeb.Router do
       on_mount: [
         {VarselWeb.LiveUserAuth, :live_user},
         {VarselWeb.LiveNotifications, :default},
+        {VarselWeb.AttachmentDownload, :default},
         {VarselWeb.LiveCurrentPath, :default},
         {VarselWeb.SystemMessagesAssign, :default}
       ] do
@@ -230,6 +235,13 @@ defmodule VarselWeb.Router do
     pipe_through [:browser, :logged_in_browser]
 
     get "/start/:strategy", AccountLinkController, :start
+  end
+
+  scope "/attachments", VarselWeb do
+    pipe_through [:browser, :logged_in_browser]
+
+    get "/:id/download", AttachmentController, :show
+    get "/:subject/:id/archive", AttachmentController, :archive
   end
 
   # Authentication pages — bare, centered layout (no site nav/footer).
@@ -371,6 +383,7 @@ defmodule VarselWeb.Router do
         :withdraw_case_proposal,
         :list_case_reports,
         :list_case_comments,
+        :get_attachment,
         :grant_case_access,
         :open_case_from_github_advisory,
         :get_case_github_advisory,

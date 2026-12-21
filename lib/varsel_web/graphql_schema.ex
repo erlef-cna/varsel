@@ -17,6 +17,8 @@ defmodule VarselWeb.GraphqlSchema do
       Varsel.SystemMessages
     ]
 
+  import_types Absinthe.Plug.Types
+
   object :datetime_range do
     description "A time range that holds its lower bound but not its upper bound."
     field :lower, non_null(:datetime)

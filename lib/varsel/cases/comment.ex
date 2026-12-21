@@ -23,7 +23,8 @@ defmodule Varsel.Cases.Comment do
 
   A comment written here may mention people (`Varsel.Cases.Comment.Mentions`),
   and the people in the case may react to any comment
-  (`Varsel.Cases.CommentReaction`).
+  (`Varsel.Cases.CommentReaction`). A comment written here may carry files
+  (`Varsel.Cases.Attachment`), which stay with it as written.
   """
 
   use Ash.Resource,
@@ -31,12 +32,13 @@ defmodule Varsel.Cases.Comment do
     domain: Varsel.Cases,
     authorizers: [Ash.Policy.Authorizer],
     data_layer: AshPostgres.DataLayer,
-    extensions: [AshPaperTrail.Resource, AshGraphql.Resource],
+    extensions: [AshPaperTrail.Resource, AshGraphql.Resource, AshRateLimiter],
     notifiers: [Ash.Notifier.PubSub]
 
   alias AshOban.Checks.AshObanInteraction
   alias Varsel.Accounts.Signals
   alias Varsel.Accounts.User
+  alias Varsel.Cases.Attachment
   alias Varsel.Cases.Changes.EmitWhenWritten
   alias Varsel.Cases.Comment.Changes.CrossPostToGitHub
   alias Varsel.Cases.Comment.Changes.EmitMentions
@@ -76,6 +78,10 @@ defmodule Varsel.Cases.Comment do
                        ]
   end
 
+  rate_limit do
+    backend Varsel.Hammer
+  end
+
   actions do
     defaults [:read]
 
@@ -92,7 +98,10 @@ defmodule Varsel.Cases.Comment do
 
       `cross_post` also writes the comment to the case's linked GitHub
       advisory. GitHub refusing it refuses the whole post, so the case never
-      shows a comment the advisory does not hold.
+      shows a comment the advisory does not hold. Attached files stay here.
+
+      Users without a role may post 15 comments per 15 minutes, and 1 of them
+      with attachments.
       """
 
       primary? true
@@ -104,8 +113,21 @@ defmodule Varsel.Cases.Comment do
         default false
       end
 
+      argument :attachments, {:array, Attachment.Upload} do
+        description "Files to attach. Each holds at most 1 MiB, all together at most 8 MiB."
+        default []
+        constraints max_length: 10
+      end
+
+      argument :attachment_inputs, {:array, :map}, public?: false
+
+      validate Attachment.Validations.TotalSize
+
       change relate_actor(:author)
+      change Varsel.Cases.Comment.Changes.RateLimitComments
       change CrossPostToGitHub
+      change Attachment.Changes.TakeUploads
+      change manage_relationship(:attachment_inputs, :attachments, type: :create)
       validate Varsel.Cases.Comment.Validations.ProposalBelongsToCase
 
       emit Varsel.Cases.Signals, :comment_posted, values: [actor_id: actor(:id)]
@@ -295,6 +317,12 @@ defmodule Varsel.Cases.Comment do
       allow_nil? true
       public? true
       attribute_writable? true
+    end
+
+    has_many :attachments, Attachment do
+      description "The files attached to the comment."
+      public? true
+      sort inserted_at: :asc, id: :asc
     end
 
     has_many :reactions, Varsel.Cases.CommentReaction do
