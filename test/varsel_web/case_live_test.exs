@@ -1483,6 +1483,35 @@ defmodule VarselWeb.CaseLiveTest do
   end
 
   describe "case detail" do
+    test "a maintainer edits a package with its repository URL locked, and proposes a new one", %{
+      conn: conn,
+      poc: poc
+    } do
+      maintainer = Fixtures.register_user("case_live_maintainer")
+      case_record = Fixtures.open_case(poc)
+      package = Fixtures.add_affected_package(poc, case_record)
+
+      Cases.assign_case_user!(
+        %{case_id: case_record.id, user_id: maintainer.id, role: :maintainer},
+        actor: poc
+      )
+
+      {:ok, lv, _html} = conn |> log_in(maintainer) |> live(~p"/cases/#{case_record.id}")
+
+      lv
+      |> element(~s{button[phx-click=edit_child][phx-value-type=package][phx-value-id="#{package.id}"]})
+      |> render_click()
+
+      assert has_element?(lv, ~s{#child-form input[name="child[repo_url]"][disabled]})
+      assert has_element?(lv, "#child-form", "Point of Contact or supporter sets it")
+
+      render_click(lv, "cancel_child")
+      lv |> element(~s{button[phx-click=new_child][phx-value-type=package]}) |> render_click()
+
+      assert render(lv) =~ "Add affected package (as a proposal)"
+      assert has_element?(lv, ~s{#child-form input[name="reasoning"]})
+    end
+
     test "a derivation the actor may no longer run says why it failed", %{
       conn: conn,
       poc: poc,

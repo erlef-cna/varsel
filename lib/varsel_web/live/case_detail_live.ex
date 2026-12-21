@@ -257,6 +257,15 @@ defmodule VarselWeb.CaseDetailLive do
       |> Map.put("case_id", socket.assigns.case_record.id)
       |> put_append_position(type, socket.assigns.display_case)
 
+    # A row the actor may not add directly, such as a package with a
+    # repository URL of their choice for a maintainer, is proposed instead.
+    propose? =
+      socket.assigns.mode == :propose or
+        not Ash.can?(
+          {resource, Map.get(config, :create_action, :add), %{case_id: socket.assigns.case_record.id}},
+          socket.assigns.current_user
+        )
+
     {:noreply,
      socket
      |> ensure_catalog_options(type)
@@ -264,9 +273,10 @@ defmodule VarselWeb.CaseDetailLive do
        child_form: %{
          form: form,
          type: type,
-         title: modal_title("Add", title, socket),
+         title: modal_title("Add", title, propose?),
          parent: parent,
-         channel_options: channel_options(type, params, socket)
+         channel_options: channel_options(type, params, socket),
+         propose?: propose?
        }
      )}
   end
@@ -287,6 +297,8 @@ defmodule VarselWeb.CaseDetailLive do
       |> AshPhoenix.Form.for_update(:edit, as: "child", actor: socket.assigns.current_user)
       |> to_form()
 
+    propose? = socket.assigns.mode == :propose
+
     {:noreply,
      socket
      |> ensure_catalog_options(type)
@@ -294,9 +306,11 @@ defmodule VarselWeb.CaseDetailLive do
        child_form: %{
          form: form,
          type: type,
-         title: modal_title("Edit", title, socket),
+         title: modal_title("Edit", title, propose?),
          parent: %{},
-         channel_options: []
+         channel_options: [],
+         propose?: propose?,
+         repo_url_locked?: not propose? and repo_url_locked?(type, row, socket.assigns.current_user)
        }
      )}
   end
@@ -313,18 +327,16 @@ defmodule VarselWeb.CaseDetailLive do
     %{form: form, type: type} = socket.assigns.child_form
     params = ChildParams.normalize(type, params, socket.assigns.child_form.parent)
 
-    case socket.assigns.mode do
-      :propose ->
-        {:noreply, propose_child_changes(socket, params, presence(raw["reasoning"]))}
+    if socket.assigns.child_form.propose? do
+      {:noreply, propose_child_changes(socket, params, presence(raw["reasoning"]))}
+    else
+      case AshPhoenix.Form.submit(form, params: params) do
+        {:ok, _row} ->
+          {:noreply, assign(socket, child_form: nil)}
 
-      _edit ->
-        case AshPhoenix.Form.submit(form, params: params) do
-          {:ok, _row} ->
-            {:noreply, assign(socket, child_form: nil)}
-
-          {:error, form} ->
-            {:noreply, assign(socket, child_form: %{socket.assigns.child_form | form: form})}
-        end
+        {:error, form} ->
+          {:noreply, assign(socket, child_form: %{socket.assigns.child_form | form: form})}
+      end
     end
   end
 
@@ -2666,7 +2678,7 @@ defmodule VarselWeb.CaseDetailLive do
               Cancel
             </button>
             <button type="submit" class="btn btn-primary btn-sm">
-              {if @mode == :propose, do: "Propose", else: "Save"}
+              {if @child_form.propose?, do: "Propose", else: "Save"}
             </button>
           </div>
         </:actions>
@@ -2685,7 +2697,12 @@ defmodule VarselWeb.CaseDetailLive do
 
   defp child_form(%{child_form: %{type: "package"}} = assigns) do
     ~H"""
-    <.affected_package_form form={@child_form.form} propose?={@mode == :propose} {@rest}>
+    <.affected_package_form
+      form={@child_form.form}
+      propose?={@child_form.propose?}
+      repo_url_locked?={Map.get(@child_form, :repo_url_locked?, false)}
+      {@rest}
+    >
       <:actions>{render_slot(@actions)}</:actions>
     </.affected_package_form>
     """
@@ -2698,7 +2715,7 @@ defmodule VarselWeb.CaseDetailLive do
     <.preset_package_form
       form={@child_form.form}
       preset={@preset}
-      propose?={@mode == :propose}
+      propose?={@child_form.propose?}
       {@rest}
     >
       <:actions>{render_slot(@actions)}</:actions>
@@ -2708,7 +2725,7 @@ defmodule VarselWeb.CaseDetailLive do
 
   defp child_form(%{child_form: %{type: "channel"}} = assigns) do
     ~H"""
-    <.channel_form form={@child_form.form} propose?={@mode == :propose} {@rest}>
+    <.channel_form form={@child_form.form} propose?={@child_form.propose?} {@rest}>
       <:actions>{render_slot(@actions)}</:actions>
     </.channel_form>
     """
@@ -2719,7 +2736,7 @@ defmodule VarselWeb.CaseDetailLive do
     <.version_event_form
       form={@child_form.form}
       channel_options={@child_form.channel_options}
-      propose?={@mode == :propose}
+      propose?={@child_form.propose?}
       {@rest}
     >
       <:actions>{render_slot(@actions)}</:actions>
@@ -2729,7 +2746,7 @@ defmodule VarselWeb.CaseDetailLive do
 
   defp child_form(%{child_form: %{type: "reference"}} = assigns) do
     ~H"""
-    <.reference_form form={@child_form.form} propose?={@mode == :propose} {@rest}>
+    <.reference_form form={@child_form.form} propose?={@child_form.propose?} {@rest}>
       <:actions>{render_slot(@actions)}</:actions>
     </.reference_form>
     """
@@ -2737,7 +2754,7 @@ defmodule VarselWeb.CaseDetailLive do
 
   defp child_form(%{child_form: %{type: "credit"}} = assigns) do
     ~H"""
-    <.credit_form form={@child_form.form} propose?={@mode == :propose} {@rest}>
+    <.credit_form form={@child_form.form} propose?={@child_form.propose?} {@rest}>
       <:actions>{render_slot(@actions)}</:actions>
     </.credit_form>
     """
@@ -2748,7 +2765,7 @@ defmodule VarselWeb.CaseDetailLive do
     <.weakness_form
       form={@child_form.form}
       catalog_options={@catalog_options}
-      propose?={@mode == :propose}
+      propose?={@child_form.propose?}
       {@rest}
     >
       <:actions>{render_slot(@actions)}</:actions>
@@ -2758,7 +2775,7 @@ defmodule VarselWeb.CaseDetailLive do
 
   defp child_form(%{child_form: %{type: "metric"}} = assigns) do
     ~H"""
-    <.metric_form form={@child_form.form} propose?={@mode == :propose} {@rest}>
+    <.metric_form form={@child_form.form} propose?={@child_form.propose?} {@rest}>
       <:actions>{render_slot(@actions)}</:actions>
     </.metric_form>
     """
@@ -2769,7 +2786,7 @@ defmodule VarselWeb.CaseDetailLive do
     <.impact_form
       form={@child_form.form}
       catalog_options={@catalog_options}
-      propose?={@mode == :propose}
+      propose?={@child_form.propose?}
       {@rest}
     >
       <:actions>{render_slot(@actions)}</:actions>
@@ -2897,12 +2914,15 @@ defmodule VarselWeb.CaseDetailLive do
 
   defp initial_params(_type, _case_record), do: %{}
 
-  defp modal_title(verb, title, socket) do
-    case socket.assigns.mode do
-      :propose -> "#{verb} #{title} (as a proposal)"
-      _edit -> "#{verb} #{title}"
-    end
-  end
+  defp modal_title(verb, title, true), do: "#{verb} #{title} (as a proposal)"
+  defp modal_title(verb, title, false), do: "#{verb} #{title}"
+
+  # The probe URL has to cast and differ from the stored one: the policy asks
+  # whether the actor may change the field at all.
+  defp repo_url_locked?("package", package, actor),
+    do: not Cases.can_edit_affected_package?(actor, package, %{repo_url: "https://github.com/probe/probe"})
+
+  defp repo_url_locked?(_type, _row, _actor), do: false
 
   # Rows in propose mode come from the projection, keyed by the same ids the
   # templates render (phantom rows carry their proposal's id and are never

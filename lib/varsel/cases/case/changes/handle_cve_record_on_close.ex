@@ -21,6 +21,8 @@ defmodule Varsel.Cases.Case.Changes.HandleCveRecordOnClose do
   alias Ash.Changeset
   alias Varsel.CVE
 
+  @stamp %{private: %{closing_case?: true}}
+
   @impl Ash.Resource.Change
   def change(%{data: %{cve_record_id: nil}} = changeset, _opts, _context), do: changeset
 
@@ -59,7 +61,7 @@ defmodule Varsel.Cases.Case.Changes.HandleCveRecordOnClose do
   # `:release` refuses an ID a case holds, so the link goes with the case row
   # and the release follows it in the same transaction.
   defp unlink(changeset, context) do
-    case CVE.get_cve_record(changeset.data.cve_record_id, Ash.Context.to_opts(context)) do
+    case CVE.get_cve_record(changeset.data.cve_record_id, closing_opts(context)) do
       {:ok, %{state: :draft} = record} ->
         changeset
         |> Changeset.force_change_attribute(:cve_record_id, nil)
@@ -75,18 +77,27 @@ defmodule Varsel.Cases.Case.Changes.HandleCveRecordOnClose do
   end
 
   defp release(%{context: %{releasing_cve_record: %{upstream: true} = record}}, case_record, context) do
-    case CVE.unlink_upstream_cve_record(record, Ash.Context.to_opts(context)) do
+    case CVE.unlink_upstream_cve_record(record, closing_opts(context)) do
       :ok -> {:ok, case_record}
       {:error, error} -> {:error, error}
     end
   end
 
   defp release(%{context: %{releasing_cve_record: record}}, case_record, context) do
-    case CVE.release_cve_record(record, %{}, Ash.Context.to_opts(context)) do
+    case CVE.release_cve_record(record, %{}, closing_opts(context)) do
       {:ok, _released} -> {:ok, case_record}
       {:error, error} -> {:error, error}
     end
   end
 
   defp release(_changeset, case_record, _context), do: {:ok, case_record}
+
+  # `:close`'s own policy decided, on the case row, that the actor may close
+  # it. The stamp lets the record's read and release admit an assigned
+  # supporter on this path alone.
+  defp closing_opts(context) do
+    context
+    |> Ash.Context.to_opts()
+    |> Keyword.update(:context, @stamp, &Ash.Helpers.deep_merge_maps(&1, @stamp))
+  end
 end

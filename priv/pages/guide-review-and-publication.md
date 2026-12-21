@@ -13,9 +13,9 @@ publication, CVE IDs beyond the next free one, and user management.
 Each report from [the form](/report){rel=nofollow}, the API, or hex.pm opens a case at
 once. It waits in the Submitted column of the [Cases](/cases){rel=nofollow} board, and
 moves to the Triage column when you mark it under triage. The reporter and the
-maintainers hex.pm named are on the case from the start. You and the
-supporters on it can edit the case while you triage it. The reporter and the
-maintainers comment and suggest.
+maintainers hex.pm named are on the case from the start. You, the supporters
+on it and its maintainers can edit the case while you triage it. The
+reporter comments and suggests.
 
 Assign a supporter to the case to triage it, or triage it yourself. The
 decisions are the same either way, and

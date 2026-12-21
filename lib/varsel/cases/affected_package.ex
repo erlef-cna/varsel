@@ -40,6 +40,7 @@ defmodule Varsel.Cases.AffectedPackage do
   alias Varsel.Cases.AffectedPackage.ProgramFile
   alias Varsel.Cases.Changes.ApplyProposedField
   alias Varsel.Cases.Changes.QueuePredisclosureSync
+  alias Varsel.Cases.Checks.WorksCase
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.RowOrder
   alias Varsel.Cases.Signals
@@ -362,11 +363,73 @@ defmodule Varsel.Cases.AffectedPackage do
       authorize_if expr(case.can_read(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
-    # Writing a case's facts is editing the case, so it needs a role as
-    # well as an assignment — an assigned collaborator proposes instead.
-    policy action_type([:create, :update, :destroy]) do
+    # A repository URL reaches git egress only once a POC or an assigned
+    # supporter wrote or accepted it. A maintainer or coordinator proposes a
+    # package with a URL of their choice, and adds one whose URL a preset fixes.
+    policy action(:add) do
       authorize_if actor_attribute_equals(:role, :poc)
       forbid_unless actor_attribute_equals(:role, :supporter)
+
+      authorize_if expr(
+                     exists(
+                       case,
+                       can_edit_content(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                     )
+                   )
+    end
+
+    policy action([
+             :add_otp,
+             :add_elixir,
+             :add_gleam,
+             :apply_proposal_insert_otp,
+             :apply_proposal_insert_elixir,
+             :apply_proposal_insert_gleam
+           ]) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless {WorksCase, calculation: :can_edit_content}
+
+      authorize_if expr(
+                     exists(
+                       case,
+                       can_edit_content(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                     )
+                   )
+    end
+
+    # Run in bulk as a nested step of a write on the case, with no row data
+    # for a strict check to find the case by. The stamp or the signal names
+    # the step, and the row decides on the actor.
+    policy action([:derive, :note_facts_changed]) do
+      authorize_if actor_attribute_equals(:role, :poc)
+
+      authorize_if expr(
+                     exists(
+                       case,
+                       can_edit_content(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                     )
+                   )
+    end
+
+    policy action([
+             :edit,
+             :apply_proposal,
+             :apply_proposal_insert,
+             :remove,
+             :apply_proposal_delete
+           ]) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless {WorksCase, calculation: :can_edit_content}
+
+      authorize_if expr(
+                     ^actor(:role) == :supporter and
+                       exists(
+                         case,
+                         can_edit_content(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                       )
+                   )
+
+      forbid_if changing_attributes([:repo_url])
 
       authorize_if expr(
                      exists(

@@ -522,7 +522,23 @@ defmodule VarselWeb.CaseLifecycle do
           </p>
         </div>
         <div
-          :if={@case_record.cve_id && !Map.get(@case_record, :upstream_cve)}
+          :if={
+            @case_record.cve_id && !Map.get(@case_record, :upstream_cve) &&
+              !Cases.can_close_case?(@current_user, @case_record, %{reject_cve_id: true})
+          }
+          class="text-sm"
+        >
+          <input type="hidden" name="cve_decision" value="release" />
+          <p>
+            Closing returns {@case_record.cve_id} to the pool. Only a Point of Contact rejects
+            it at MITRE.
+          </p>
+        </div>
+        <div
+          :if={
+            @case_record.cve_id && !Map.get(@case_record, :upstream_cve) &&
+              Cases.can_close_case?(@current_user, @case_record, %{reject_cve_id: true})
+          }
           class="text-sm space-y-1"
         >
           <p class="font-semibold">{@case_record.cve_id} is assigned to this case:</p>

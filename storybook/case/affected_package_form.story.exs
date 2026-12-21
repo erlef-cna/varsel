@@ -30,6 +30,20 @@ defmodule VarselWeb.Storybook.Case.AffectedPackageForm do
         ]
       },
       %Variation{
+        id: :repo_url_locked,
+        description: "A maintainer's edit: the repository URL changes only by a proposal.",
+        attributes: %{form: form(), id: "package-locked", repo_url_locked?: true},
+        slots: [
+          """
+          <:actions>
+            <div class="flex gap-2 mt-4">
+              <button type="button" class="btn btn-primary btn-sm">Save</button>
+            </div>
+          </:actions>
+          """
+        ]
+      },
+      %Variation{
         id: :propose,
         description: "`propose?` grows the reasoning line carried onto the suggestion.",
         attributes: %{form: form(), id: "package-propose", propose?: true},

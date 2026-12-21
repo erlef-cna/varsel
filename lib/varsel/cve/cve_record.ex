@@ -1023,6 +1023,7 @@ defmodule Varsel.CVE.CveRecord do
     policy action_type(:read) do
       authorize_if actor_attribute_equals(:role, :poc)
       authorize_if context_equals([:private, :assign_cve_id?], true)
+      authorize_if context_equals([:private, :closing_case?], true)
       authorize_if expr(state == :published)
     end
 
@@ -1057,14 +1058,20 @@ defmodule Varsel.CVE.CveRecord do
     end
 
     # A published enrichment is public data and stays, like a published CVE.
+    # A supporter reaches this, and `:release`, only through the close of a
+    # case they work (`Varsel.Cases.Case.Changes.HandleCveRecordOnClose`).
+    policy action([:unlink_upstream, :release]) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_unless context_equals([:private, :closing_case?], true)
+      authorize_if actor_attribute_equals(:role, :supporter)
+    end
+
     policy action(:unlink_upstream) do
-      forbid_unless actor_attribute_equals(:role, :poc)
       authorize_if expr(upstream and state == :draft)
     end
 
     # An ID a case holds returns to the pool through that case's close.
     policy action(:release) do
-      forbid_unless actor_attribute_equals(:role, :poc)
       authorize_if expr(is_nil(case.id))
     end
 

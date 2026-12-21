@@ -159,7 +159,7 @@ defmodule Varsel.Cases.PackageChannel do
     # well as an assignment — an assigned collaborator proposes instead.
     policy action_type([:create, :update, :destroy]) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {Varsel.Cases.Checks.WorksCase, calculation: :can_edit_content}
 
       authorize_if expr(
                      exists(

@@ -36,6 +36,7 @@ defmodule Varsel.Cases.CaseInvite do
   alias Varsel.Cases.CaseInvite.EmailStatus
   alias Varsel.Cases.CaseInvite.Strategy
   alias Varsel.Cases.CaseRole
+  alias Varsel.Cases.Checks.WorksCase
 
   postgres do
     table "case_invites"
@@ -205,7 +206,7 @@ defmodule Varsel.Cases.CaseInvite do
       authorize_if signal_in(Signals, :identity_linked)
       authorize_if signal_in(Varsel.Cases.Signals, :case_closed)
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {WorksCase, calculation: :can_manage_people}
       authorize_if expr(case.can_manage_people(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
@@ -213,7 +214,7 @@ defmodule Varsel.Cases.CaseInvite do
     policy action_type(:create) do
       authorize_if accessing_from(Case, :invites)
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {WorksCase, calculation: :can_manage_people}
 
       authorize_if expr(
                      exists(

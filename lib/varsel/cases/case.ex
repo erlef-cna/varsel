@@ -94,6 +94,7 @@ defmodule Varsel.Cases.Case do
   alias Varsel.Cases.Case.Tlp
   alias Varsel.Cases.CaseMetric
   alias Varsel.Cases.Changes.AssignOpener
+  alias Varsel.Cases.Checks.WorksCase
   alias Varsel.Cases.Signals
   alias Varsel.Cases.Validations.AdvisoryIsFree
   alias Varsel.Cases.Validations.AdvisoryUrl
@@ -1106,9 +1107,10 @@ defmodule Varsel.Cases.Case do
       authorize_if expr(can_read(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
+    # `WorksCase` refuses everyone else before the action's hooks run.
     policy action([:edit, :apply_proposal, :refresh_derivation]) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {WorksCase, calculation: :can_edit_content}
       authorize_if expr(can_edit_content(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
@@ -1116,7 +1118,7 @@ defmodule Varsel.Cases.Case do
     # which is work rather than a CNA decision.
     policy action([:request_review, :reopen]) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {WorksCase, calculation: :can_progress}
       authorize_if expr(can_progress(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
@@ -1162,21 +1164,30 @@ defmodule Varsel.Cases.Case do
              :request_changes,
              :approve,
              :publish,
-             :republish,
-             :close
+             :republish
            ]) do
       authorize_if actor_attribute_equals(:role, :poc)
     end
 
+    # An assigned supporter closes a case and returns its drafted ID to the
+    # pool. Rejecting the ID at MITRE as the case closes stays a POC decision.
+    # The forbid sits after the POC check, so it only judges everyone else.
+    policy action(:close) do
+      authorize_if actor_attribute_equals(:role, :poc)
+      forbid_if expr(^arg(:reject_cve_id) == true)
+      forbid_unless actor_attribute_equals(:role, :supporter)
+      authorize_if expr(can_close(actor_id: ^actor(:id), actor_role: ^actor(:role)))
+    end
+
     policy action(:grant_access) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {WorksCase, calculation: :can_manage_people}
       authorize_if expr(can_manage_people(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
     policy action(:report_to_github) do
       authorize_if actor_attribute_equals(:role, :poc)
-      forbid_unless actor_attribute_equals(:role, :supporter)
+      forbid_unless {WorksCase, calculation: :can_manage_advisory}
       authorize_if expr(can_manage_advisory(actor_id: ^actor(:id), actor_role: ^actor(:role)))
     end
 
@@ -1650,19 +1661,21 @@ defmodule Varsel.Cases.Case do
       argument :actor_role, :atom, allow_nil?: true
     end
 
-    # Writing needs a role as well as an assignment: an assigned user without
-    # one proposes instead.
+    # Writing needs a CNA role or a maintainer or coordinator case role as well
+    # as an assignment: an observer proposes instead.
     calculate :can_edit_content,
               :boolean,
               expr(
-                not is_nil(^arg(:actor_role)) and
-                  (^arg(:actor_role) == :poc or
-                     (^arg(:actor_role) == :supporter and
-                        exists(assignments, user_id == ^arg(:actor_id))))
+                can_triage(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role)) or
+                  exists(
+                    assignments,
+                    user_id == ^arg(:actor_id) and role in [:maintainer, :coordinator]
+                  )
               ) do
       description """
       Whether the user may change the case and its facts directly, and
-      refresh their derivation: a POC, or a supporter assigned to it.
+      refresh their derivation: a POC, a supporter assigned to it, or its
+      maintainer or coordinator. Only a POC or supporter sets a repository URL.
       """
 
       public? true
@@ -1673,7 +1686,12 @@ defmodule Varsel.Cases.Case do
     calculate :can_decide_proposals,
               :boolean,
               expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
-      description "Whether the user may accept or decline the case's proposals: a POC, or a supporter assigned to it."
+      description """
+      Whether the user may accept or decline the case's proposals: a POC, a
+      supporter assigned to it, or its maintainer or coordinator. Only a POC
+      or supporter accepts a proposal that sets a repository URL.
+      """
+
       public? true
       argument :actor_id, :uuid, allow_nil?: true
       argument :actor_role, :atom, allow_nil?: true
@@ -1684,8 +1702,8 @@ defmodule Varsel.Cases.Case do
               expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
       description """
       Whether the user may report the case to GitHub, link or unlink its
-      advisory, and pull the advisory onto the case: a POC, or a supporter
-      assigned to it.
+      advisory, and pull the advisory onto the case: a POC, a supporter
+      assigned to it, or its maintainer or coordinator.
       """
 
       public? true
@@ -1696,7 +1714,12 @@ defmodule Varsel.Cases.Case do
     calculate :can_manage_people,
               :boolean,
               expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
-      description "Whether the user may give people access to the case and withdraw its invites: a POC, or a supporter assigned to it."
+      description """
+      Whether the user may give people access to the case, set their case
+      roles and withdraw its invites: a POC, a supporter assigned to it, or
+      its maintainer or coordinator.
+      """
+
       public? true
       argument :actor_id, :uuid, allow_nil?: true
       argument :actor_role, :atom, allow_nil?: true
@@ -1705,7 +1728,11 @@ defmodule Varsel.Cases.Case do
     calculate :can_progress,
               :boolean,
               expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
-      description "Whether the user may request review of the case and reopen it: a POC, or a supporter assigned to it."
+      description """
+      Whether the user may request review of the case and reopen it: a POC,
+      a supporter assigned to it, or its maintainer or coordinator.
+      """
+
       public? true
       argument :actor_id, :uuid, allow_nil?: true
       argument :actor_role, :atom, allow_nil?: true
@@ -1713,8 +1740,17 @@ defmodule Varsel.Cases.Case do
 
     calculate :can_take_cve_id,
               :boolean,
-              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+              expr(can_triage(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
       description "Whether the user may give the case the next free CVE ID: a POC, or a supporter assigned to it."
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+
+    calculate :can_close,
+              :boolean,
+              expr(can_triage(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description "Whether the user may close the case: a POC, or a supporter assigned to it."
       public? true
       argument :actor_id, :uuid, allow_nil?: true
       argument :actor_role, :atom, allow_nil?: true
@@ -1722,7 +1758,12 @@ defmodule Varsel.Cases.Case do
 
     calculate :can_triage,
               :boolean,
-              expr(can_edit_content(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+              expr(
+                not is_nil(^arg(:actor_role)) and
+                  (^arg(:actor_role) == :poc or
+                     (^arg(:actor_role) == :supporter and
+                        exists(assignments, user_id == ^arg(:actor_id))))
+              ) do
       description """
       Whether the user may decide if the CNA takes the case on, and merge or
       split it: a POC, or a supporter assigned to it.

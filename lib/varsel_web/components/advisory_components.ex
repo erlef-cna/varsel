@@ -260,9 +260,8 @@ defmodule VarselWeb.AdvisoryComponents do
                 <button
                   :if={person.grant?}
                   type="button"
-                  phx-click="grant_access"
+                  phx-click="pick_grant_role"
                   phx-value-login={person.login}
-                  data-confirm={"Give #{person.login} access to this case?"}
                   class="btn btn-xs btn-ghost"
                 >
                   Give access
