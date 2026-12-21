@@ -228,8 +228,9 @@ dynamically from any actor.
   not a goal of this application. A report that an endpoint can be called
   often enough to degrade the service is out of model, whatever the endpoint.
   Varsel bounds only what a single operation can consume (`P-BOUNDS`). The
-  one in-app exception is a daily cap on report submission below a CNA role,
-  an abuse mitigation (`P-INTAKE`). `D-VOLUME` lists what has no limit.
+  in-app exceptions are caps on report submission and on comments below a
+  CNA role, abuse mitigations (`P-INTAKE`). `D-VOLUME` lists what has no
+  limit.
 
 ---
 
@@ -410,7 +411,8 @@ connection:
    (system messages), or `always()` (OSV/CWE/CAPEC) → serialized JSON/HTML.
    No write path. (`cve_record.ex`, `system_message.ex`, `osv_record.ex`)
 2. **Report intake.** Authenticated user → `Case.submit_report`
-   (`actor_present()`) → arbitrary `report_json` persisted, and a case in
+   (`actor_present()`) → arbitrary `report_json` and any attached files
+   persisted, and a case in
    `:submitted` opened with the submitter assigned → a `report_submitted`
    notification to every POC, in-app and as an email per their preferences
    (`P-MAIL`). (`case.ex`, `take_report.ex`, `notifications/`) A maintainer
@@ -587,8 +589,13 @@ to the App.
   account. Its address is the one GitHub or hex.pm reports for the handle or,
   when the provider lists none, the one the inviter supplies. (`emails.ex`,
   `resolve_contact.ex`)
-- **Writes to disk:** no. `cvelint` reads from stdin, and `exgit` and the
-  catalog unzip are in-memory. (`cvelint.ex`, `weakness.ex`, `git_repo.ex`)
+- **Writes to disk:** only uploads in transit. A file uploaded with a comment
+  or a report lands in a temp file until the action stores it in the
+  database: a LiveView upload of a signed-in user, or a multipart part of a
+  `/gql` request. `/gql` parses multipart only after it accepted a
+  credential, and no other route parses it. `cvelint` reads from stdin, and
+  `exgit` and the catalog unzip are in-memory. (`router.ex`,
+  `live_attachments.ex`, `cvelint.ex`, `weakness.ex`, `git_repo.ex`)
 
 **Derivation is one process per repository.** Every git clone, fetch and
 graph walk runs inside a per-`repo_url` GenServer. One slow or hostile
@@ -634,6 +641,7 @@ alone.
 | `Case.submit_report_from_hex` (`/api/hex/reports`) | `summary`, `description`, `package` | data + size | Yes: whoever holds a configured signing key, on behalf of a hex.pm user who is not authenticated here | Persisted whole in `report_json`. Same triage UI and notification emails as a web report. |
 | `Case.submit_report_from_hex` | `reporter` / `maintainers` (`username`, `email`) | data | Yes: same | Each handle becomes access to the report's case: read, propose and comment while a POC decides, the report payload included. The reporter's handle is stored on the report. A later hex sign-in with it makes that account the reporter. hex.pm asserts that these people are real and their addresses verified. We store the assertion, not a verified fact (§7) |
 | `erase_hex_contact` (`/api/hex/erasures`) | `username`, `email` | data | Yes: whoever holds a configured signing key | Clears `email` on every hex.pm invite matching either, which cancels an invite email not yet sent. Nothing else is written and nothing is returned. A key holder can blank any hex.pm-named person's address and learns nothing (§10 item 10) |
+| `Comment.post`, `Case.submit_report` | `attachments`: each file's bytes, filename and declared content type | data + size | Yes: whoever may comment on the case, or any authenticated user for a report | Stored in the database, per file and per comment or report size-capped by the database itself, and for a role-less user rate-capped (`P-INTAKE`). Nothing inspects the bytes or checks the type against them (`D-ATTACHMENT`). Served back only to readers of the comment or report, as a download (`P-RENDER`), or in base64 over GraphQL and MCP. The filename reaches a `Content-Disposition` header and a ZIP entry name, both cleaned (`attachment_controller.ex`) |
 | `Comment.post` | the mentions in `body` (`[@name](mention:<id>)`) | resource name | Yes: POC / assigned user, naming any account id | Name who gets a `:mentioned` notification. Only a POC or a user assigned to the case is notified, so a mention tells no one outside the case that it exists. The notification is content-free like every other (`fan_out.ex`, `mentions.ex`) |
 | GitHub comment poll (`Comment.sync_from_github`) | the body, author login and URL of each comment on a linked advisory | data | Yes: whoever may comment on that advisory at GitHub, who need not have an account here | Stored as a case comment, length-bound (`P-BOUNDS`), and rendered through the comment sink of §6a. A new or changed comment raises a content-free notification to the case's people (`sync_from_github.ex`) |
 | `Case.grant_access` / `CaseInvite.invite` | `email` | data | Yes: POC / assigned supporter only | One outbound invite email to that address. The address is accepted only when the handle's provider lists no address for the account, and refused when it lists a different one. One email per address per case (`resolve_contact.ex`) |
@@ -657,9 +665,10 @@ alone.
 **No caller supplies executable code.** No public action takes a callback,
 template, or expression parameter, and there is no dynamic code loading (§2).
 
-**Size / rate.** `P-INTAKE` caps the size of `report_json` and the submission
-rate of a role-less reporter. Users holding a CNA role, and every other
-endpoint, are unbounded in-app (`D-VOLUME`). Git derivation fetches an entire
+**Size / rate.** `P-INTAKE` caps the size of `report_json` and of attached
+files, and the submission and comment rate of a role-less user. Users
+holding a CNA role, and every other endpoint, are unbounded in-app
+(`D-VOLUME`). Git derivation fetches an entire
 commit graph (`tree:0`, no blobs) from `repo_url`. The filter is a request
 that a host can ignore, so the server's time and memory bounds are what hold.
 `P-BOUNDS` lists each bound with its current value. (`report_json_size.ex`,
@@ -680,8 +689,8 @@ concurrency or exhaustion then routes to the claim that owns it, not to
 | Concurrency: derivation | claimed | One GenServer per `repo_url`, so a slow or hostile repository occupies only its own process. | §5 |
 | Concurrency: credential withdrawal | claimed | A socket or LiveView holds the actor it resolved at connect/mount. Revoking the credential closes the connection. | §4, `P-SESSIONS` |
 | Resource use: per operation | claimed | Each derivation, report and subprocess call carries a hard bound. | `P-BOUNDS` |
-| Resource use: aggregate volume | out of scope | Resisting volume-based DoS is not a goal (§3). Nothing bounds how many operations an actor starts, how many rows they create, or how much outbound traffic they drive. One exception: report submission below a CNA role. | §3, `D-VOLUME`, `D-ROWS`, `D-TRAFFIC` |
-| Rate-limit accuracy | disclaimed | The one in-app limit is an abuse mitigation, not a guarantee. Its counter resets on restart, and concurrent hits on different nodes can race past the cap. | `P-INTAKE` |
+| Resource use: aggregate volume | out of scope | Resisting volume-based DoS is not a goal (§3). Nothing bounds how many operations an actor starts, how many rows they create, or how much outbound traffic they drive. The exceptions: report submission and comments below a CNA role. | §3, `D-VOLUME`, `D-ROWS`, `D-TRAFFIC` |
+| Rate-limit accuracy | disclaimed | The in-app limits are abuse mitigations, not guarantees. Their counters reset on restart, and concurrent hits on different nodes can race past the cap. | `P-INTAKE` |
 
 ### 6a. Outputs and expected sinks
 
@@ -714,6 +723,7 @@ class: its author is whoever may comment there.
 | Code blocks: report payloads, proposal values and rendered CVE JSON (`code_block/1`) | Browser HTML | Yes. The highlighter (`lumis`) escapes its input. This output goes to `raw/1` without the ammonia pass (`core_components.ex`) | n/a |
 | An upstream CNA's title and summary → the CVE page (`upstream_cve_notice/1`) | Browser HTML | Yes. HEEx text interpolation, so markup renders inert. No `raw/1` (`cve_view.ex`) | n/a |
 | CVE record text, our container's and an upstream CNA's title and summary → the page's schema.org JSON-LD (`StructuredData`) | A `<script type="application/ld+json">` in the page head, read by search engines | Yes. JSON-encoded, then `Phoenix.HTML.json_escape/1` writes `<`, `>` and `&` as JSON escapes, so no value can end the element (`structured_data.ex`) | n/a |
+| An attached file, or a ZIP of every file of a comment or report (`/attachments/...`) | The browser, as a download | Yes. `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`, whatever type the uploader declared, so the file never renders in our origin (`P-RENDER`). The link is signed for one user and expires after five minutes. The read policy decides again on each request (`attachment_controller.ex`, `attachment_download.ex`) | n/a |
 | CVE JSON / OSV JSON | Machine consumers, cross-origin | N/A (data). CORP is dropped for these (`D-CORP`; `public_resource.ex`) | n/a |
 | Atom/RSS feeds | Feed readers, cross-origin | Yes. Built as an XML tree and encoded (`Saxy`), so every value is escaped (`P-XML`). Links are `~p` routes resolved against the endpoint, so they name the configured host, and the request's `Host` never reaches the document (`feed_controller.ex`) | n/a |
 | Sitemap XML | Crawlers | Yes. Same as the feeds (`P-XML`). The host is the configured `Endpoint.url()`, not the request's (`sitemap_controller.ex`) | n/a |
@@ -722,7 +732,7 @@ class: its author is whoever may comment there.
 | Case invite email | Mail client of a person with no account: a text part and an HTML part | Yes. Same shape and escaping. It carries the provider handle the invite names and a sign-in link, no case content and no inviter (`emails.ex`) | n/a |
 | Published CNA container → MITRE API | MITRE (trusted) | JSON body. MITRE is a trusted sink | n/a |
 | Case fields → the linked GitHub advisory (`GitHubAdvisoryLink.push`), or a new private report or draft advisory on a repository (`Case.report_to_github`) | GitHub, as the acting user or as the App | JSON body of typed fields and the advisory description rendered from the case's own sections as markdown. Written under the caller-first rule (§5) | n/a |
-| A case comment → the comments on the linked GitHub advisory (`Comment.post` with `cross_post`) | GitHub, as the acting user or as the App | JSON body of the comment's own markdown, which its author asked to send: the cross-post is off unless they tick it. Written under the caller-first rule (§5). A refusal from GitHub refuses the whole post, so the case holds no comment the advisory does not (`cross_post_to_github.ex`, `credentials.ex`, `advisories.ex`, `mentions.ex`) | n/a |
+| A case comment → the comments on the linked GitHub advisory (`Comment.post` with `cross_post`) | GitHub, as the acting user or as the App | JSON body of the comment's own markdown, which its author asked to send: the cross-post is off unless they tick it. Its attached files stay here, and the body says so. Written under the caller-first rule (§5). A refusal from GitHub refuses the whole post, so the case holds no comment the advisory does not (`cross_post_to_github.ex`, `credentials.ex`, `advisories.ex`, `mentions.ex`) | n/a |
 | The `gh` command of a manual GitHub request (`gh_command/3`), and its request body (`/api/github/manual/:id/request`) | A POC's shell, then GitHub as the POC's own GitHub account | Yes. The command interpolates only validated values: the configured endpoint URL, the request's UUID, a JWT of URL-safe Base64 segments, an API path and, to add a collaborator, a login (`build_request.ex`, `advisory_components.ex`). The body is the one the automatic push or report builds (`export.ex`, `report_to_github.ex`), or, to add a collaborator, GitHub's own collaborator list with that login added | n/a |
 
 `P-RENDER` states the sanitizing rule for the render sinks and its one
@@ -1020,11 +1030,15 @@ URLs and `style`, and keeps safe author HTML. It keeps only the classes that
 the app's own renderer emits, per tag (§6a). One `raw/1` sink is outside that
 pass: `code_block/1`, whose highlighter escapes its input (§6a).
 
+An attached file never renders in the app's origin. It is served only as an
+opaque download in a sandbox (§6a).
+
 - *Violation symptom:* stored XSS, where content executes script in a
   viewer's session, or stored content draws its own layout over the page.
+  An attached file that the browser renders or runs at our origin.
 - *Tier:* `security-critical`.
 
-(`markdown.ex`, `cve_view.ex`, `config.exs`)
+(`markdown.ex`, `cve_view.ex`, `config.exs`, `attachment_controller.ex`)
 
 **`P-XML`. The XML surfaces are structurally safe.**
 
@@ -1040,16 +1054,21 @@ request reaches either document.
 
 (`feed_controller.ex`, `sitemap_controller.ex`)
 
-**`P-INTAKE`. Report intake is size-bounded, and rate-bounded below any CNA role.**
+**`P-INTAKE`. Report and comment intake is size-bounded, and rate-bounded below any CNA role.**
 
 `report_json` is capped at a configurable serialized size, and an oversized
-payload is rejected before persistence. A reporter with no role
+payload is rejected before persistence. Attached files are capped per file
+and per comment or report. The database refuses a row past either cap, so
+no path into the table skips them. A reporter with no role
 (`role == nil`, which every fresh sign-up is) also gets a daily submission
-allowance, counted per user. `P-BOUNDS` lists both values.
+allowance, counted per user. A user with no role gets a comment allowance,
+with a smaller one for comments that carry files. `P-BOUNDS` lists the
+values.
 
-The rate limit sits on `:submit_report` itself, so the form, GraphQL and MCP
-all draw from the same budget. `:submit_from_github_advisory` draws from it
-too. POCs and supporters are exempt. The hex.pm path has no rate check.
+Each rate limit sits on its action, `:submit_report` or `Comment.post`, so
+the form, GraphQL and MCP all draw from the same budget.
+`:submit_from_github_advisory` draws from the report budget too. POCs and
+supporters are exempt. The hex.pm path has no rate check.
 
 The rate cap is an abuse mitigation, not a guarantee. The claim is that the
 size check runs on every path into report intake, and the rate check on both
@@ -1058,13 +1077,14 @@ submission that slips past the cap, after a restart cleared the counters or
 by racing two nodes, is not by itself a vulnerability. Report volume as a
 route to denial of service is out of scope (§3).
 
-- *Violation symptom:* an oversized `report_json` is persisted, or a
-  role-less reporter submits past the cap by a route that skips it. Such a
-  route is a surface that reaches report intake without the checks, not a
-  counter reset.
+- *Violation symptom:* an oversized `report_json` or attached file is
+  persisted, or a role-less user submits or comments past the cap by a route
+  that skips it. Such a route is a surface that reaches intake without the
+  checks, not a counter reset.
 - *Tier:* `security-critical` (storage).
 
-(`report_json_size.ex`, `rate_limit_reports.ex`, `hammer.ex`)
+(`report_json_size.ex`, `rate_limit_reports.ex`, `rate_limit_comments.ex`,
+`attachment.ex`, `hammer.ex`)
 
 **`P-CONTACT`. Contact details a report names are visible to POCs only.**
 
@@ -1239,6 +1259,9 @@ not on its exact number.
 | Orphaned Oban jobs | `Lifeline` rescue at 30 min |
 | `report_json` | 256 KiB, configurable |
 | Report and advisory submissions, role-less user | 25 per 24 h, together |
+| Comments, role-less user | 15 per 15 min, of which 1 with files |
+| Attached file | 1 MiB each, 8 MiB per comment or report, 10 files per action |
+| Multipart body on `/gql` | 10 MB |
 | `cve_json` given to a validation action | 1 MiB |
 | `cvelint` run | 2 s, and a 1 MiB report |
 | hex.pm lookups, per validation | 20 package names, 5 s per request |
@@ -1265,8 +1288,15 @@ not on its exact number.
 
 - **`D-VOLUME`. No general rate limiting at the application layer.** Search
   queries (full-text `tsquery`), read endpoints, every write other than
-  report submission below a CNA role, and report submission by roled users
-  are not rate-limited in-app. Volume-based DoS is out of scope (§3).
+  report submission and comments below a CNA role, and both of those by
+  roled users are not rate-limited in-app. Volume-based DoS is out of
+  scope (§3).
+- **`D-ATTACHMENT`. Attached files are not inspected.** Nothing scans a file
+  for malware or checks its declared content type against its bytes. A file
+  is whatever its uploader sent, as trustworthy as they are. The UI warns
+  before each download, and the download never renders in our origin
+  (`P-RENDER`). A report that a harmful file can be attached and downloaded
+  describes this, not a defect.
 - **`D-OUTBOUND`. Outbound effects are not transactional.** Nothing rolls
   back an effect that already left the machine. The publish workers retry
   (three attempts), so a retry after a partial failure can repeat a request
@@ -1487,7 +1517,7 @@ the report.
   of `report_json` beyond the triage UI, or any new `unsafe: true` render
   path.
 - **Taking on volume-based DoS as a goal**: adding in-app rate limiting to a
-  surface beyond report submission, or otherwise defending request volume in
+  surface beyond report submission and comments, or otherwise defending request volume in
   the application and not at the edge. That moves the surface out of §3 and
   into a §8 property.
 - **Adding a GraphQL subscription.** A subscription puts pushed data on a

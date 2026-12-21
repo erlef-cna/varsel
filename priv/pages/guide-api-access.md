@@ -24,11 +24,14 @@ curl -X POST %BASE_URL%/gql \
   -d '{"query": "{ listPublishedCves { results { cveId title } } }"}'
 ```
 
+Files attached to a report or comment go up as a multipart `Upload` and come
+back in base64 as `contentBase64`.
+
 ## MCP
 
 The [Model Context Protocol](https://modelcontextprotocol.io) server at
 `/mcp` exposes the same operations as tools for AI agents such as Claude
-Code. A typical client configuration:
+Code, with attached files in base64. A typical client configuration:
 
 ```json
 {

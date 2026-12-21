@@ -71,15 +71,80 @@ defmodule VarselWeb.GraphqlTest do
       assert response(conn, 401)
     end
 
-    test "carries no query for a signed-in caller", %{conn: conn} do
+    test "is parsed for a signed-in caller", %{conn: conn} do
       conn = conn |> with_api_key(register_user("gql_multipart", :poc)) |> multipart_post("/gql")
 
-      assert %Unfetched{aspect: :body_params} = conn.body_params
-      assert conn.params == %{}
+      assert %{"query" => "{ __typename }", "upload" => %Plug.Upload{filename: "payload.txt"}} =
+               conn.params
 
-      # Absinthe reads the raw body as the document.
-      assert %{"errors" => [%{"message" => message}]} = json_response(conn, 200)
-      assert message =~ "Parsing failed"
+      assert %{"data" => %{"__typename" => "RootQueryType"}} = json_response(conn, 200)
+    end
+
+    test "carries a comment's attachments, served back in base64", %{conn: conn} do
+      poc = register_user("gql_attachment_poc", :poc)
+      case_record = open_case(poc)
+
+      mutation = """
+      mutation($input: CreateCaseCommentInput!) {
+        createCaseComment(input: $input) {
+          result { attachments { filename byteSize contentBase64 } }
+          errors { message }
+        }
+      }
+      """
+
+      variables =
+        Jason.encode!(%{
+          "input" => %{"caseId" => case_record.id, "body" => "Log.", "attachments" => ["log"]}
+        })
+
+      body =
+        Enum.join(
+          [
+            "--#{@boundary}",
+            ~s(content-disposition: form-data; name="query"),
+            "",
+            mutation,
+            "--#{@boundary}",
+            ~s(content-disposition: form-data; name="variables"),
+            "",
+            variables,
+            "--#{@boundary}",
+            ~s(content-disposition: form-data; name="log"; filename="log.txt"),
+            "content-type: text/plain",
+            "",
+            "boom",
+            "--#{@boundary}--",
+            ""
+          ],
+          "\r\n"
+        )
+
+      response =
+        conn
+        |> with_api_key(poc)
+        |> put_req_header("content-type", "multipart/form-data; boundary=#{@boundary}")
+        |> post("/gql", body)
+        |> json_response(200)
+
+      assert %{
+               "data" => %{
+                 "createCaseComment" => %{
+                   "errors" => [],
+                   "result" => %{
+                     "attachments" => [
+                       %{"filename" => "log.txt", "byteSize" => 4, "contentBase64" => "Ym9vbQ=="}
+                     ]
+                   }
+                 }
+               }
+             } = response
+    end
+
+    test "is not parsed on a browser route", %{conn: conn} do
+      conn = multipart_post(conn, "/report")
+
+      assert %Unfetched{aspect: :body_params} = conn.body_params
     end
   end
 

@@ -5,7 +5,8 @@
 defmodule Varsel.Cases.Case.Changes.TakeReport do
   @moduledoc """
   Fills the intake actions' `:report` argument with the vulnerability report
-  the case opens for, and titles the case from its summary.
+  the case opens for, with the files the reporter attached, and titles the
+  case from its summary.
 
   A report from hex.pm also fills `:people`: the reporter and the
   maintainers hex.pm named, by handle. The report keeps the reporter's
@@ -16,6 +17,7 @@ defmodule Varsel.Cases.Case.Changes.TakeReport do
 
   alias Ash.Changeset
   alias Varsel.Accounts
+  alias Varsel.Cases.Attachment.Upload
 
   # `Varsel.Cases.Case`'s title column; the summary may be longer.
   @title_length 500
@@ -42,7 +44,12 @@ defmodule Varsel.Cases.Case.Changes.TakeReport do
       summary: summary,
       report_json: report_json,
       source: :web,
-      reporter_id: context.actor && context.actor.id
+      reporter_id: context.actor && context.actor.id,
+      attachments:
+        changeset
+        |> Changeset.get_argument(:attachments)
+        |> List.wrap()
+        |> Enum.map(&Upload.attach_input/1)
     })
   end
 

@@ -13,6 +13,7 @@ defmodule Varsel.Cases.GitHubAdvisoryCrossPostTest do
   import Varsel.Test.GitHubAdvisoryFixtures
 
   alias Varsel.Cases
+  alias Varsel.Cases.Attachment.Upload
   alias Varsel.Cases.Comment.Mentions
   alias Varsel.Fixtures
   alias Varsel.Test.GitHubApi
@@ -142,6 +143,36 @@ defmodule Varsel.Cases.GitHubAdvisoryCrossPostTest do
       assert_received {:comment_write, written, _headers}
       assert written["body"] =~ "/cases/#{case_record.id}"
       assert written["body"] =~ "Cross-posted from the EEF CNA case"
+    end
+
+    test "attached files stay here, and the body says so", %{poc: poc} do
+      stub_writes()
+
+      case_record = open_linked_case(poc)
+
+      Cases.post_case_comment!(
+        %{
+          case_id: case_record.id,
+          body: "Logs attached",
+          cross_post: true,
+          attachments: [%Upload{filename: "log.txt", content_type: "text/plain", data: "boom"}]
+        },
+        actor: poc
+      )
+
+      assert_received {:comment_write, written, _headers}
+      assert written["body"] =~ "Its attached file is available on the EEF CNA case only."
+      refute written["body"] =~ "boom"
+    end
+
+    test "a body without files says nothing about them", %{poc: poc} do
+      stub_writes()
+
+      case_record = open_linked_case(poc)
+      post!(case_record, poc, "No files", true)
+
+      assert_received {:comment_write, written, _headers}
+      refute written["body"] =~ "attached"
     end
 
     test "a mention reaches GitHub as the name it carries, and the stored body keeps it", %{

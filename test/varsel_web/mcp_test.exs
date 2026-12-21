@@ -401,6 +401,54 @@ defmodule VarselWeb.McpTest do
     assert Ash.read!(Varsel.Cases.VulnerabilityReport, authorize?: false) == []
   end
 
+  test "submit_vulnerability_report takes files in base64, and get_attachment hands them back", %{
+    conn: conn
+  } do
+    register_user("bootstrap_poc")
+    reporter = register_user("reporter")
+    {_api_key, plaintext} = create_api_key(reporter)
+
+    assert %{"result" => %{"tools" => tools}} =
+             conn
+             |> put_req_header("authorization", "Bearer " <> plaintext)
+             |> mcp("tools/list")
+             |> json_response(200)
+
+    assert %{
+             "inputSchema" => %{
+               "properties" => %{"input" => %{"properties" => %{"attachments" => schema}}}
+             }
+           } =
+             Enum.find(tools, &(&1["name"] == "submit_vulnerability_report"))
+
+    assert %{"items" => %{"properties" => %{"content_base64" => _, "filename" => _}}} = schema
+
+    %{"id" => case_id} =
+      conn
+      |> tool_call(plaintext, "submit_vulnerability_report", %{
+        input: %{
+          report_body: "It breaks.",
+          summary: "a bug",
+          confirms_criteria: true,
+          confirms_in_scope: true,
+          attachments: [
+            %{
+              filename: "poc.txt",
+              content_type: "text/plain",
+              content_base64: Base.encode64("boom")
+            }
+          ]
+        }
+      })
+      |> tool_result()
+
+    %{vulnerability_reports: [%{attachments: [attachment]}]} =
+      Cases.get_case!(case_id, actor: reporter, load: [vulnerability_reports: [:attachments]])
+
+    assert %{"filename" => "poc.txt", "byte_size" => 4, "content_base64" => "Ym9vbQ=="} =
+             conn |> tool_call(plaintext, "get_attachment", %{id: attachment.id}) |> tool_result()
+  end
+
   test "a token without the mcp scope is rejected with insufficient_scope", %{conn: conn} do
     poc = register_user("poc", :poc)
 

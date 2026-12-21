@@ -18,6 +18,10 @@ defmodule VarselWeb.Storybook.Case do
 
   def entry("affected_package_form"), do: [name: "Affected package form", icon: {:local, "hero-cube"}]
 
+  def entry("attachment_input"), do: [name: "Attachment input", icon: {:local, "hero-arrow-up-tray"}]
+
+  def entry("attachment_list"), do: [name: "Attachment list", icon: {:local, "hero-paper-clip"}]
+
   def entry("boundary_fact"), do: [name: "Boundary fact", icon: {:local, "hero-flag"}]
 
   def entry("channel_block"), do: [name: "Channel block", icon: {:local, "hero-truck"}]

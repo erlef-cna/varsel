@@ -548,13 +548,20 @@ defmodule VarselWeb.CaseComponents do
   `reaction`. A `collapsible` card folds a long body behind a toggle.
 
   Callers must load the author's `:avatar_url` and `:display_name`, and the
-  comment's `reactions` with each one's user `:display_name`.
+  comment's `reactions` with each one's user `:display_name`. The comment's
+  files render under the body when its `attachments` are loaded, as
+  `attachment_list/1` needs them. With `attachments_href` the card links to
+  them there instead.
   """
   attr :comment, :any, required: true
   attr :row_id, :string, default: nil, doc: "the card's DOM id, for an anchor"
   attr :viewer_id, :string, default: nil, doc: "the signed-in user's id"
   attr :can_react, :boolean, default: false
   attr :collapsible, :boolean, default: false
+
+  attr :attachments_href, :string,
+    default: nil,
+    doc: "where the comment's files are listed, for a card that links to them instead of listing them"
 
   def comment_card(assigns) do
     ~H"""
@@ -631,6 +638,22 @@ defmodule VarselWeb.CaseComponents do
           <span data-more>Show more</span>
           <span data-less class="hidden">Show less</span>
         </button>
+        <.link
+          :if={@attachments_href && loaded(@comment, :attachments) != []}
+          id={@row_id && "#{@row_id}-attachments-link"}
+          navigate={@attachments_href}
+          class="link link-hover text-xs text-primary mt-2 inline-flex items-center gap-1"
+        >
+          <.icon name="hero-paper-clip-micro" class="size-4" />
+          {attachment_count(loaded(@comment, :attachments))}
+        </.link>
+        <.attachment_list
+          :if={!@attachments_href}
+          attachments={loaded(@comment, :attachments)}
+          list_id={"#{@row_id || "comment-#{@comment.id}"}-attachments"}
+          subject={{:comment, @comment.id}}
+          class="mt-2"
+        />
         <.comment_reactions
           comment={@comment}
           row_id={@row_id}
@@ -663,6 +686,178 @@ defmodule VarselWeb.CaseComponents do
     </div>
     """
   end
+
+  @doc """
+  Renders the files attached to a comment or a report, with a warning that a
+  downloaded file may be harmful.
+
+  A click asks the reader to confirm, then pushes `download_attachment` with
+  the file's `attachment_id` and this list's `target`. The answer,
+  `attachment_download`, carries a short-lived link that the list's hook
+  follows (see `VarselWeb.AttachmentDownload`). With more than one file, a
+  "Download all" button pushes `download_attachments` for `subject`, which
+  downloads them as one ZIP archive. Nothing renders for an empty list.
+
+  Callers must load each attachment's `:filename`, `:content_type` and
+  `:byte_size`.
+  """
+  attr :attachments, :list, required: true
+  attr :list_id, :string, required: true, doc: "the list's DOM id, which its hook answers to"
+
+  attr :subject, :any,
+    default: nil,
+    doc: "`{:comment, id}` or `{:report, id}`, the files' owner, for the download of all of them"
+
+  attr :class, :any, default: nil
+
+  def attachment_list(assigns) do
+    ~H"""
+    <div
+      :if={@attachments != []}
+      id={@list_id}
+      phx-hook=".AttachmentDownload"
+      class={["rounded-box border border-base-300 bg-base-200/40 px-3 py-2", @class]}
+    >
+      <div class="flex items-start gap-2">
+        <p class="flex items-start gap-1.5 text-xs text-[var(--warning-ink)]">
+          <.icon name="hero-exclamation-triangle-micro" class="size-4 shrink-0" />
+          <span>
+            Attached files come from the people on the case and are not checked.
+            Downloading and opening them may be dangerous.
+          </span>
+        </p>
+        <button
+          :if={@subject && length(@attachments) > 1}
+          type="button"
+          id={"#{@list_id}-download-all"}
+          class="btn btn-xs btn-ghost ml-auto shrink-0"
+          phx-click="download_attachments"
+          phx-value-subject={elem(@subject, 0)}
+          phx-value-subject_id={elem(@subject, 1)}
+          phx-value-target={@list_id}
+          data-confirm={"Download all #{length(@attachments)} files as one ZIP archive? Files from others may be harmful. Open them only if you trust them."}
+        >
+          <.icon name="hero-archive-box-arrow-down-micro" class="size-4" /> Download all
+        </button>
+      </div>
+      <ul class="mt-1.5 space-y-1">
+        <li
+          :for={attachment <- @attachments}
+          id={"#{@list_id}-#{attachment.id}"}
+          class="flex items-center gap-2 text-sm"
+        >
+          <.icon name="hero-paper-clip-micro" class="size-4 shrink-0 text-base-content/50" />
+          <span class="min-w-0 truncate font-medium" title={attachment.filename}>
+            {attachment.filename}
+          </span>
+          <span class="shrink-0 text-xs text-base-content/50">
+            {format_size(attachment.byte_size)} · {attachment.content_type}
+          </span>
+          <button
+            type="button"
+            id={"#{@list_id}-#{attachment.id}-download"}
+            class="btn btn-xs btn-ghost ml-auto shrink-0"
+            phx-click="download_attachment"
+            phx-value-attachment_id={attachment.id}
+            phx-value-target={@list_id}
+            data-confirm={"Download #{attachment.filename}? Files from others may be harmful. Open it only if you trust it."}
+          >
+            <.icon name="hero-arrow-down-tray-micro" class="size-4" /> Download
+          </button>
+        </li>
+      </ul>
+    </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".AttachmentDownload">
+      export default {
+        mounted() {
+          this.handleEvent("attachment_download", ({target, url}) => {
+            if (target !== this.el.id) return
+            const link = document.createElement("a")
+            link.href = url
+            link.download = ""
+            link.rel = "noopener"
+            document.body.appendChild(link)
+            link.click()
+            link.remove()
+          })
+        }
+      }
+    </script>
+    """
+  end
+
+  @doc """
+  Renders the file picker of a form that takes attachments, for the
+  LiveView upload `upload`, with each picked file and its errors.
+  """
+  attr :upload, :any, required: true, doc: "the `Phoenix.LiveView.UploadConfig` from `@uploads`"
+  attr :errors, :list, default: [], doc: "the form's errors on its `attachments` argument"
+
+  attr :cancel, :string,
+    default: "cancel_attachment",
+    doc: "the event a remove click pushes, with `ref`"
+
+  def attachment_input(assigns) do
+    ~H"""
+    <fieldset class="fieldset mb-2">
+      <label class="label" for={@upload.ref}>Attachments</label>
+      <.live_file_input upload={@upload} class="file-input file-input-sm w-full" />
+      <p class="text-xs text-base-content/60">
+        Up to {@upload.max_entries} files, each at most {format_size(@upload.max_file_size)},
+        together at most {format_size(Varsel.Cases.Attachment.max_total_size())}.
+      </p>
+      <ul :if={@upload.entries != []} class="mt-1 space-y-1">
+        <li
+          :for={entry <- @upload.entries}
+          id={"#{@upload.ref}-entry-#{entry.ref}"}
+          class="flex items-center gap-2 text-sm"
+        >
+          <.icon name="hero-paper-clip-micro" class="size-4 shrink-0 text-base-content/50" />
+          <span class="min-w-0 truncate">{entry.client_name}</span>
+          <span class="shrink-0 text-xs text-base-content/50">{format_size(entry.client_size)}</span>
+          <span
+            :for={error <- upload_errors(@upload, entry)}
+            class="text-xs text-[var(--error-ink)]"
+          >
+            {upload_error_message(error)}
+          </span>
+          <button
+            type="button"
+            class="btn btn-xs btn-ghost ml-auto"
+            phx-click={@cancel}
+            phx-value-ref={entry.ref}
+            aria-label={"Remove #{entry.client_name}"}
+          >
+            <.icon name="hero-x-mark-micro" class="size-4" />
+          </button>
+        </li>
+      </ul>
+      <p :for={error <- upload_errors(@upload)} class="text-xs text-[var(--error-ink)]">
+        {upload_error_message(error)}
+      </p>
+      <p :for={message <- @errors} class="text-xs text-[var(--error-ink)]">{message}</p>
+    </fieldset>
+    """
+  end
+
+  defp upload_error_message(:too_large), do: "This file is too large."
+  defp upload_error_message(:too_many_files), do: "Too many files."
+  defp upload_error_message(:not_accepted), do: "This file type is not accepted."
+  defp upload_error_message(_error), do: "This file could not be uploaded."
+
+  defp attachment_count([_one]), do: "1 attachment"
+  defp attachment_count(attachments), do: "#{length(attachments)} attachments"
+
+  defp loaded(record, key) do
+    case Map.get(record, key) do
+      list when is_list(list) -> list
+      _not_loaded -> []
+    end
+  end
+
+  defp format_size(bytes) when bytes < 1024, do: "#{bytes} B"
+  defp format_size(bytes) when bytes < 1_048_576, do: "#{Float.round(bytes / 1024, 1)} KiB"
+  defp format_size(bytes), do: "#{Float.round(bytes / 1_048_576, 1)} MiB"
 
   attr :comment, :any, required: true
   attr :row_id, :string, default: nil
@@ -1201,7 +1396,9 @@ defmodule VarselWeb.CaseComponents do
   and when, where its cases stand, and the body they wrote.
 
   The caller adds what its audience may do with the report: `actions` beside
-  the status, and the inner block at the foot of the row.
+  the status, and the inner block at the foot of the row. The report's files
+  render under the body when its `attachments` are loaded, as
+  `attachment_list/1` needs them.
   """
   attr :report, :map,
     required: true,
@@ -1269,6 +1466,13 @@ defmodule VarselWeb.CaseComponents do
           body_class="max-h-112 overflow-y-auto"
         />
       </div>
+
+      <.attachment_list
+        attachments={loaded(@report, :attachments)}
+        list_id={"report-#{@report.id}-attachments"}
+        subject={{:report, @report.id}}
+        class="mt-2.5"
+      />
 
       {render_slot(@inner_block)}
     </article>

@@ -863,7 +863,7 @@ defmodule Varsel.Cases.Case do
       matches the CVE criteria and that the vulnerability is in scope for
       the CNA. These are submission-time affirmations, validated but not
       stored. Reporters without a role are rate limited to 25 submissions per
-      day.
+      day. The report may carry files.
       """
 
       accept []
@@ -889,10 +889,17 @@ defmodule Varsel.Cases.Case do
       argument :confirms_criteria, :boolean, allow_nil?: false
       argument :confirms_in_scope, :boolean, allow_nil?: false
 
+      argument :attachments, {:array, Varsel.Cases.Attachment.Upload} do
+        description "Files to attach to the report. Each holds at most 1 MiB, all together at most 8 MiB."
+        default []
+        constraints max_length: 10
+      end
+
       argument :report, :map, public?: false
       argument :assignments, {:array, :map}, public?: false
 
       validate AdvisoryUrl
+      validate Varsel.Cases.Attachment.Validations.TotalSize
 
       validate argument_equals(:confirms_criteria, true) do
         message "You must confirm the report matches the CVE criteria."

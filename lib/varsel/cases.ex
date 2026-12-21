@@ -9,6 +9,7 @@ defmodule Varsel.Cases do
     extensions: [AshAdmin.Domain, AshAi, AshGraphql.Domain, AshPaperTrail.Domain]
 
   alias Varsel.Cases.AffectedPackage
+  alias Varsel.Cases.Attachment
   alias Varsel.Cases.Case
   alias Varsel.Cases.CaseAssignment
   alias Varsel.Cases.CaseCredit
@@ -233,7 +234,8 @@ defmodule Varsel.Cases do
              :summary,
              :source,
              :report_json,
-             :inserted_at
+             :inserted_at,
+             attachments: [:id, :filename, :content_type, :byte_size, :sha256]
            ]
 
       load_strict? true
@@ -246,7 +248,10 @@ defmodule Varsel.Cases do
 
     tool :get_vulnerability_report, VulnerabilityReport, :read do
       get_by :id
-      load cases: [:title, :state, :cve_id]
+
+      load cases: [:title, :state, :cve_id],
+           attachments: [:id, :filename, :content_type, :byte_size, :sha256]
+
       load_strict? true
     end
 
@@ -258,7 +263,19 @@ defmodule Varsel.Cases do
     tool :triage_case, Case, :triage
     tool :post_case_triage_recommendation, Comment, :post_triage_recommendation
 
-    tool :list_case_comments, Comment, :list_for_case
+    tool :list_case_comments, Comment, :list_for_case do
+      load attachments: [:id, :filename, :content_type, :byte_size, :sha256]
+    end
+
+    tool :get_attachment, Attachment, :read do
+      description """
+      One file attached to a comment or a vulnerability report, with its bytes
+      base64-encoded in `content_base64`. The listing tools name the files by id.
+      """
+
+      get_by :id
+      load [:content_base64]
+    end
 
     tool :grant_case_access, Case, :grant_access do
       select [:id]
@@ -653,6 +670,12 @@ defmodule Varsel.Cases do
       define :list_case_comments_for_github_login,
         action: :for_github_login,
         args: [:strategy, :username]
+    end
+
+    resource Attachment do
+      define :get_attachment, action: :read, get_by: [:id]
+      define :list_comment_attachments, action: :for_comment, args: [:comment_id]
+      define :list_report_attachments, action: :for_report, args: [:vulnerability_report_id]
     end
 
     resource CommentReaction do

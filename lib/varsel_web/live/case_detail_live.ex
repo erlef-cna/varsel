@@ -69,7 +69,11 @@ defmodule VarselWeb.CaseDetailLive do
     metrics: [],
     proposals: [author: [:avatar_url, :display_name], resolved_by: [:display_name]],
     affected_packages: [:derivation_state, channels: [:purl], version_events: []],
-    comments: [author: [:avatar_url, :display_name], reactions: [user: [:display_name]]]
+    comments: [
+      author: [:avatar_url, :display_name],
+      reactions: [user: [:display_name]],
+      attachments: [:filename, :content_type, :byte_size]
+    ]
   ]
 
   # Modal child-form registry: UI type -> resource + labels. Every resource
@@ -1191,6 +1195,7 @@ defmodule VarselWeb.CaseDetailLive do
                 viewer_id={@current_user.id}
                 can_react={can_comment?(@case_record, @current_user)}
                 collapsible
+                attachments_href={~p"/cases/#{@case_record.id}/comments#comment-#{comment.id}"}
               />
             </div>
             <p :if={recent_comments(@case_record) == []} class="text-sm text-base-content/60">
