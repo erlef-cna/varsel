@@ -240,7 +240,7 @@ defmodule Varsel.Cases do
              :source,
              :report_json,
              :inserted_at,
-             attachments: [:id, :filename, :content_type, :byte_size, :sha256]
+             attachments: [:id, :filename, :content_type, :byte_size, :sha256, :mcp_uri]
            ]
 
       load_strict? true
@@ -255,7 +255,7 @@ defmodule Varsel.Cases do
       get_by :id
 
       load cases: [:title, :state, :cve_id],
-           attachments: [:id, :filename, :content_type, :byte_size, :sha256]
+           attachments: [:id, :filename, :content_type, :byte_size, :sha256, :mcp_uri]
 
       load_strict? true
     end
@@ -269,22 +269,48 @@ defmodule Varsel.Cases do
     tool :post_case_triage_recommendation, Comment, :post_triage_recommendation
 
     tool :list_case_comments, Comment, :list_for_case do
-      load attachments: [:id, :filename, :content_type, :byte_size, :sha256]
+      load attachments: [:id, :filename, :content_type, :byte_size, :sha256, :mcp_uri]
     end
 
     tool :get_attachment, Attachment, :read do
       description """
-      One file attached to a comment or a vulnerability report, with its bytes
-      base64-encoded in `content_base64`. The listing tools name the files by id.
+      Fallback only. Use this tool only if your client cannot read MCP resources.
+      Otherwise, read the resource at the file's `mcp_uri`.
+      This tool returns one file attached to a comment or a vulnerability report.
+      Its bytes are base64-encoded in `content_base64`.
+      The listing tools give each file's `id` and `mcp_uri`.
       """
 
       get_by :id
-      load [:content_base64]
+      load [:mcp_uri, :content_base64]
     end
 
     tool :grant_case_access, Case, :grant_access do
       select [:id]
       load [:assignments, :invites]
+    end
+  end
+
+  mcp_resources do
+    mcp_resource :attachment, "eef-cna://attachments/{id}", Attachment, :read_file do
+      title "Attached file"
+      contents Attachment.McpContents
+    end
+
+    mcp_resource :comment_attachments,
+                 "eef-cna://comments/{comment_id}/attachments",
+                 Attachment,
+                 :read_comment_files do
+      title "Files attached to a comment"
+      contents Attachment.McpContents
+    end
+
+    mcp_resource :report_attachments,
+                 "eef-cna://reports/{vulnerability_report_id}/attachments",
+                 Attachment,
+                 :read_report_files do
+      title "Files attached to a vulnerability report"
+      contents Attachment.McpContents
     end
   end
 

@@ -353,6 +353,17 @@ defmodule Varsel.Cases.Comment do
     end
   end
 
+  calculations do
+    calculate :can_read,
+              :boolean,
+              expr(case.can_read(actor_id: ^arg(:actor_id), actor_role: ^arg(:actor_role))) do
+      description "Whether the user may read the comment: a reader of its case."
+      public? true
+      argument :actor_id, :uuid, allow_nil?: true
+      argument :actor_role, :atom, allow_nil?: true
+    end
+  end
+
   identities do
     identity :unique_github_comment, [:github_comment_id],
       nils_distinct?: true,
