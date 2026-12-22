@@ -436,6 +436,7 @@ defmodule Varsel.Cases do
     resource Case do
       define :open_case, action: :open
       define :submit_vulnerability_report, action: :submit_report
+      define :vulnerability_report_limit_reached?, action: :report_limit_reached
       define :submit_hex_vulnerability_report, action: :submit_report_from_hex
       define :open_case_from_github_advisory, action: :open_from_github_advisory
       define :submit_github_advisory, action: :submit_from_github_advisory

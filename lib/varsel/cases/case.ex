@@ -926,6 +926,16 @@ defmodule Varsel.Cases.Case do
       emit Signals, :case_closed, fields: [case_id: :id]
     end
 
+    action :report_limit_reached, :boolean do
+      description """
+      Whether the caller has used up the rate limit that `:submit_report`
+      and `:submit_from_github_advisory` share. Asking counts no hit
+      against it.
+      """
+
+      run Varsel.Cases.Case.Actions.ReportLimitReached
+    end
+
     create :submit_report do
       description """
       A signed-in reporter submits a vulnerability report, which opens a case
@@ -1322,6 +1332,11 @@ defmodule Varsel.Cases.Case do
     # reporter. Submitting an advisory needs no role either: GitHub decides
     # whether the caller's own token may read it.
     policy action([:submit_report, :submit_from_github_advisory]) do
+      authorize_if actor_present()
+    end
+
+    policy action(:report_limit_reached) do
+      access_type :strict
       authorize_if actor_present()
     end
 
