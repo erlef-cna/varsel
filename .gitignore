@@ -13,6 +13,7 @@ devenv.local.yaml
 
 # direnv
 .direnv
+/.local/
 
 # pre-commit
 .pre-commit-config.yaml
