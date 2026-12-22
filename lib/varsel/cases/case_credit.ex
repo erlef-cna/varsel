@@ -32,6 +32,7 @@ defmodule Varsel.Cases.CaseCredit do
   alias Varsel.Cases.Changes.ApplyProposedField
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   graphql do
     type :case_credit
@@ -67,6 +68,11 @@ defmodule Varsel.Cases.CaseCredit do
     defaults [:read]
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Adds a credit to a case. The name may be left out when a handle or
       `user_id` is given: the credit takes the name the account asked to be
@@ -80,6 +86,11 @@ defmodule Varsel.Cases.CaseCredit do
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Edits a credit. Only allowed while the case is editable."
       primary? true
       accept [:user_id | Proposable.fields(__MODULE__)]
@@ -127,6 +138,11 @@ defmodule Varsel.Cases.CaseCredit do
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Removes a credit from a case."
       primary? true
       require_atomic? false

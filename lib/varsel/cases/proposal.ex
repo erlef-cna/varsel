@@ -44,6 +44,7 @@ defmodule Varsel.Cases.Proposal do
   alias Varsel.Cases.Proposal.Validations.CaseState
   alias Varsel.Cases.Proposal.Validations.ValidTarget
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   graphql do
     type :case_proposal
@@ -171,6 +172,11 @@ defmodule Varsel.Cases.Proposal do
     end
 
     create :propose do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       # The generic entry point behind every specialized propose_* action;
       # internal-only (private) but the resource's primary create.
       primary? true
@@ -206,6 +212,11 @@ defmodule Varsel.Cases.Proposal do
     # here stays private and backs them.
 
     update :accept do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Accepts a proposal: applies the change to its target (as the accepting
       user) and supersedes competing open proposals, all in one transaction.
@@ -236,6 +247,11 @@ defmodule Varsel.Cases.Proposal do
     end
 
     update :decline do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Declines a proposal with an optional resolution note."
       accept [:resolution_note]
       require_atomic? false
@@ -248,6 +264,11 @@ defmodule Varsel.Cases.Proposal do
     end
 
     update :withdraw do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "The author retracts their own open proposal."
       accept []
       require_atomic? false

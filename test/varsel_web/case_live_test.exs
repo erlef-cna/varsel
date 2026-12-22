@@ -853,7 +853,7 @@ defmodule VarselWeb.CaseLiveTest do
       poc |> Fixtures.open_case(%{title: "Unassigned draft"}) |> unassign_everyone(poc)
       unassigned_review = Fixtures.open_case(poc, %{title: "Unassigned review"})
       unassign_everyone(unassigned_review, poc)
-      Cases.request_case_review!(unassigned_review, actor: poc)
+      Cases.request_case_review!(unassigned_review, authorize?: false)
 
       {:ok, _lv, html} = conn |> log_in(poc) |> live(~p"/cases")
 

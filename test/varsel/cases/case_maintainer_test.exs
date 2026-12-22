@@ -133,7 +133,7 @@ defmodule Varsel.Cases.CaseMaintainerTest do
   end
 
   describe "closing" do
-    setup %{poc: poc} do
+    setup do
       supporter = Fixtures.register_user("closing_supporter", :supporter)
       %{supporter: supporter}
     end

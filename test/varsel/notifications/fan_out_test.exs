@@ -160,7 +160,7 @@ defmodule Varsel.Notifications.FanOutTest do
       fellow = Fixtures.register_user("fanout_review_lone_fellow", :supporter)
 
       case_record = Fixtures.open_case(requester)
-      Cases.assign_case_user!(%{case_id: case_record.id, user_id: fellow.id}, actor: poc)
+      Cases.assign_case_user!(%{case_id: case_record.id, user_id: fellow.id}, authorize?: false)
 
       assert Cases.can_request_case_review?(requester, case_record, validate?: true)
       Cases.request_case_review!(case_record, actor: requester)

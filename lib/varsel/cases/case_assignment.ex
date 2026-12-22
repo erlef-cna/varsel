@@ -26,7 +26,9 @@ defmodule Varsel.Cases.CaseAssignment do
   alias Varsel.Cases.Case
   alias Varsel.Cases.CaseAssignment.Changes.ClaimInvites
   alias Varsel.Cases.CaseAssignment.Changes.CoordinatorForStaff
+  alias Varsel.Cases.CaseAssignment.Changes.EnlistPocs
   alias Varsel.Cases.Changes.EmitWhenWritten
+  alias Varsel.Cases.Validations.ActedByPoc
 
   graphql do
     type :case_assignment
@@ -99,6 +101,32 @@ defmodule Varsel.Cases.CaseAssignment do
         description: "When the user did not have access to the case yet."
 
       change {EmitWhenWritten, signal: :case_assigned, fields: [:case_id, :user_id]}
+
+      emit Varsel.Cases.Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+    end
+
+    create :enlist do
+      description """
+      Internal: makes a POC who acted on a case its coordinator. A POC who
+      has access keeps the assignment they have.
+      """
+
+      public? false
+      accept [:case_id, :user_id]
+      upsert? true
+      upsert_identity :unique_case_user
+      upsert_fields [:role]
+      upsert_condition expr(false)
+      change set_attribute(:role, :coordinator)
+    end
+
+    action :enlist_pocs do
+      description "Internal: makes each POC who acted on a case its coordinator."
+      argument :signals, {:array, Varsel.Cases.Signals.PocActed}, allow_nil?: false
+      run EnlistPocs
     end
 
     destroy :unassign do
@@ -111,6 +139,11 @@ defmodule Varsel.Cases.CaseAssignment do
       accept [:role]
       require_atomic? false
       change CoordinatorForStaff
+
+      emit Varsel.Cases.Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
     end
 
     read :observed_by do
@@ -156,6 +189,10 @@ defmodule Varsel.Cases.CaseAssignment do
     # what granted them the case, so the signal is the permission.
     policy action(:claim_invites) do
       authorize_if signal_in(Signals, :identity_linked)
+    end
+
+    policy action(:enlist_pocs) do
+      authorize_if actor_attribute_equals(:role, :poc)
     end
 
     # The signal names the user whose role changed, and the read narrows to
@@ -235,6 +272,10 @@ defmodule Varsel.Cases.CaseAssignment do
       on :role_changed, :make_coordinator,
         read_action: :observed_by,
         args: [:user_id, :role]
+    end
+
+    from Varsel.Cases.Signals do
+      on :poc_acted, :enlist_pocs, batch?: true
     end
   end
 

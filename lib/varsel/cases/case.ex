@@ -96,6 +96,7 @@ defmodule Varsel.Cases.Case do
   alias Varsel.Cases.Changes.AssignOpener
   alias Varsel.Cases.Checks.WorksCase
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
   alias Varsel.Cases.Validations.AdvisoryIsFree
   alias Varsel.Cases.Validations.AdvisoryUrl
   alias Varsel.Cases.Validations.CveIdAssignable
@@ -509,6 +510,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Edits case content. Only allowed while the case is in :draft or :review."
       primary? true
       accept @content_fields
@@ -541,6 +547,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :refresh_derivation do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Recomputes and caches the derived version data (SHA → version ranges) of every *accepted* affected package now. Derivation also runs on its own a few seconds after an affected package, channel or boundary fact changes. Run this to get current ranges at once: after accepting affected-package changes and before rendering the preview. The preview reads the cache and does not recompute it. A case with no accepted affected_package has nothing to derive."
       accept []
       require_atomic? false
@@ -567,6 +578,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :set_predisclosure_lists do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       POC chooses the manual pre-disclosure lists the case is on. The
       subscribers of those lists may read the case, comment on it and propose
@@ -615,6 +631,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :grant_access do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Puts someone on the case by their provider handle, whether or not they
       have an account here yet: an assignment when the handle is one we hold an
@@ -680,6 +701,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :report_to_github do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Reports the case to the maintainers of `owner/repo` as a private
       vulnerability report on GitHub, as the caller, with what the case
@@ -719,6 +745,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :request_review do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Marks a drafted case ready for POC review."
       accept []
       change transition_state(:review)
@@ -729,18 +760,33 @@ defmodule Varsel.Cases.Case do
     end
 
     update :request_changes do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "POC sends a case in review back to drafting."
       accept []
       change transition_state(:draft)
     end
 
     update :approve do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "POC signs off on the case content; the case is frozen until published or reopened."
       accept []
       change transition_state(:approved)
     end
 
     update :assign_cve_id do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Assigns a CVE ID to the case, taking a reserved record out of the open
       pool (or linking the given one). No state transition; allowed any time
@@ -759,6 +805,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :link_upstream_cve do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Links the case to a CVE ID that another CNA assigned, for an issue this
       CNA must not assign a CVE for. Publishing the case then publishes an
@@ -779,6 +830,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :publish do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Renders the case to a CNA container, validates it, and hands it to the
       CVE record publish machinery (request_publish for a first publish,
@@ -797,6 +853,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :republish do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Pushes a fresh render of a published case to its CVE record, without
       reopening it. The case stays :published. Refused when the render matches
@@ -826,6 +887,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :reopen do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Reopens a case for editing. Reopening a published case starts an
       amendment: the next publish pushes an update to MITRE.
@@ -836,6 +902,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :close do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Terminally closes a case that will not (or no longer) result in a
       published CVE. A drafted CVE ID returns to the pool, unless the caller
@@ -991,12 +1062,22 @@ defmodule Varsel.Cases.Case do
     end
 
     update :triage do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "POC marks a submitted case as under triage."
       accept []
       change transition_state(:triage)
     end
 
     update :accept do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "POC takes the case on. It moves to :draft, and its content opens for editing."
       accept []
       change transition_state(:draft)
@@ -1004,6 +1085,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :reject do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       POC declines a case that is not accepted yet, optionally recording why.
       Its open invites are withdrawn.
@@ -1031,6 +1117,11 @@ defmodule Varsel.Cases.Case do
     end
 
     update :merge do
+      emit Signals, :poc_acted,
+        fields: [case_id: :id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       A POC, or a supporter assigned to both cases, folds a case that is not
       accepted yet into another case that covers the same finding. The other

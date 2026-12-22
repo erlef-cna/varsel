@@ -38,6 +38,7 @@ defmodule Varsel.Cases.VersionEvent do
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.RowOrder
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
   alias Varsel.Cases.VersionEvent.Event
   alias Varsel.Cases.VersionEvent.Validations.ConsistentBoundary
 
@@ -77,6 +78,11 @@ defmodule Varsel.Cases.VersionEvent do
     end
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Records a vulnerability boundary fact for a logical product."
       primary? true
       accept [:case_id, :affected_package_id, :package_channel_id | Proposable.fields(__MODULE__)]
@@ -86,6 +92,11 @@ defmodule Varsel.Cases.VersionEvent do
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Edits a boundary fact. Only allowed while the case is editable."
       primary? true
       accept Proposable.fields(__MODULE__)
@@ -96,6 +107,11 @@ defmodule Varsel.Cases.VersionEvent do
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Removes a boundary fact."
       primary? true
       require_atomic? false

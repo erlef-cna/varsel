@@ -28,8 +28,9 @@ their GitHub advisory in place of a report; see
 ## Review
 
 Cases arrive in review when a supporter considers them ready. A
-supporter's request notifies the Points of Contact assigned to the case, so
-assign yourself to a case you mean to review. On a case with none assigned
+supporter's request notifies the Points of Contact assigned to the case. You
+join a case as its coordinator when you write to it, comment on it, decide
+on it or invite someone to it. On a case with none assigned
 it notifies the Points of Contact who turned on **Unassigned review** in
 [Notification settings](/settings/notifications){rel=nofollow}, or every Point of Contact
 while nobody has. Sending a case to review yourself notifies nobody. The

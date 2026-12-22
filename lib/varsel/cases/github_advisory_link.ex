@@ -38,6 +38,7 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.StoreAdvisory
   alias Varsel.Cases.GitHubAdvisoryLink.Changes.SyncFromGitHub
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
   alias Varsel.GitHub.Installation
   alias Varsel.GitHub.InstallationRepository
 
@@ -94,6 +95,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     defaults [:read]
 
     create :link do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Links the case to the advisory at `advisory_url`, read as the caller.
       The rendered record leads its references with the linked advisory,
@@ -149,6 +155,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     end
 
     update :refresh do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Reads the advisory from GitHub again, as the caller."
       primary? true
       accept []
@@ -178,6 +189,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     end
 
     update :pull do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Takes `fields` of the stored advisory over onto the case, through the
       case's own actions as the caller. A scalar replaces the case's value.
@@ -197,6 +213,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     end
 
     update :push do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Writes `fields` of the case onto the advisory at GitHub, as the caller,
       and stores the advisory as GitHub then answered. A credit or an affected
@@ -222,6 +243,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     end
 
     update :add_collaborator do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Makes `user_id`, a person assigned to the case with a GitHub account
       linked, a collaborator on the advisory at GitHub, as the caller. GitHub
@@ -239,6 +265,11 @@ defmodule Varsel.Cases.GitHubAdvisoryLink do
     end
 
     destroy :unlink do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Unlinks the advisory."
       primary? true
     end

@@ -474,6 +474,7 @@ defmodule Varsel.Cases do
       define :assign_case_user, action: :assign
       define :unassign_case_user, action: :unassign
       define :set_case_assignment_role, action: :set_role, args: [:role]
+      define :enlist_case_poc, action: :enlist
     end
 
     resource CaseInvite do
