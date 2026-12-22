@@ -24,6 +24,12 @@ defmodule Varsel.Cases.AttachmentTest do
     })
   end
 
+  defp run_read(action, arguments, actor) do
+    Attachment
+    |> Ash.ActionInput.for_action(action, arguments, actor: actor)
+    |> Ash.run_action()
+  end
+
   setup do
     poc = Fixtures.register_user("attachment_poc", :poc)
     %{poc: poc, case: Fixtures.open_case(poc)}
@@ -128,6 +134,40 @@ defmodule Varsel.Cases.AttachmentTest do
                Cases.get_attachment(attachment.id, actor: supporter)
 
       assert {:error, %Forbidden{}} = Cases.get_attachment(attachment.id, actor: nil)
+    end
+
+    test "the file reads give nothing to anyone who may not read the comment", %{
+      poc: poc,
+      case: case_record
+    } do
+      %{attachments: [attachment]} =
+        comment =
+        Cases.post_case_comment!(
+          %{case_id: case_record.id, body: "Secret.", attachments: [upload("s.txt", "x")]},
+          actor: poc,
+          load: [:attachments]
+        )
+
+      supporter = Fixtures.register_user("attachment_supporter", :supporter)
+      reporter = Fixtures.register_user("attachment_no_role")
+
+      reads = [
+        {:read_file, %{id: attachment.id}},
+        {:read_comment_files, %{comment_id: comment.id}}
+      ]
+
+      for {action, arguments} <- reads do
+        assert {:ok, [%{data: "x"}]} = run_read(action, arguments, poc)
+
+        for actor <- [supporter, reporter] do
+          assert {:ok, nil} = run_read(action, arguments, actor)
+        end
+
+        refute Ash.can?({Attachment, action, arguments}, nil)
+        assert {:error, %Forbidden{}} = run_read(action, arguments, nil)
+      end
+
+      assert {:ok, nil} = run_read(:read_file, %{id: Ash.UUID.generate()}, poc)
     end
   end
 

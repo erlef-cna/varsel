@@ -10,6 +10,7 @@ defmodule VarselWeb.McpTest do
 
   alias AshAuthentication.Oauth2Server.Jwt
   alias Varsel.Cases
+  alias Varsel.Cases.Attachment.Upload
   alias Varsel.Cases.GitHubAdvisoryLink
   alias Varsel.CVE.CveRecord
   alias Varsel.Test.GitHubApi
@@ -332,6 +333,13 @@ defmodule VarselWeb.McpTest do
     |> json_response(200)
   end
 
+  defp resource_read(conn, plaintext, uri) do
+    conn
+    |> put_req_header("authorization", "Bearer " <> plaintext)
+    |> mcp("resources/read", %{uri: uri})
+    |> json_response(200)
+  end
+
   defp tool_result(body) do
     assert %{"result" => %{"content" => [%{"text" => text}]} = result} = body
     refute result["isError"], text
@@ -512,8 +520,92 @@ defmodule VarselWeb.McpTest do
     %{vulnerability_reports: [%{attachments: [attachment]}]} =
       Cases.get_case!(case_id, actor: reporter, load: [vulnerability_reports: [:attachments]])
 
-    assert %{"filename" => "poc.txt", "byte_size" => 4, "content_base64" => "Ym9vbQ=="} =
+    uri = "eef-cna://attachments/#{attachment.id}"
+
+    assert %{
+             "filename" => "poc.txt",
+             "byte_size" => 4,
+             "content_base64" => "Ym9vbQ==",
+             "mcp_uri" => ^uri
+           } =
              conn |> tool_call(plaintext, "get_attachment", %{id: attachment.id}) |> tool_result()
+
+    assert %{"result" => %{"contents" => [item]}} = resource_read(conn, plaintext, uri)
+
+    assert %{
+             "uri" => ^uri,
+             "mimeType" => "text/plain",
+             "text" => "boom",
+             "_meta" => %{"filename" => "poc.txt", "sha256" => sha256}
+           } = item
+
+    assert sha256 == attachment.sha256
+  end
+
+  test "attachment resources serve a comment's files to the case's readers only", %{conn: conn} do
+    poc = register_user("poc", :poc)
+    supporter = register_user("supporter", :supporter)
+    {_api_key, poc_token} = create_api_key(poc)
+    {_api_key, supporter_token} = create_api_key(supporter)
+    case_record = open_case(poc)
+    png = <<137, 80, 78, 71, 13, 10, 26, 10>>
+
+    comment =
+      Cases.post_case_comment!(
+        %{
+          case_id: case_record.id,
+          body: "Two files.",
+          attachments: [
+            %Upload{filename: "a.png", content_type: "image/png", data: png},
+            %Upload{
+              filename: "b.svg",
+              content_type: "Image/SVG+XML; charset=utf-8",
+              data: "<svg/>"
+            }
+          ]
+        },
+        actor: poc,
+        load: [:attachments]
+      )
+
+    assert %{"result" => %{"resourceTemplates" => templates}} =
+             conn
+             |> put_req_header("authorization", "Bearer " <> poc_token)
+             |> mcp("resources/templates/list")
+             |> json_response(200)
+
+    assert Enum.sort(Enum.map(templates, & &1["uriTemplate"])) == [
+             "eef-cna://attachments/{id}",
+             "eef-cna://comments/{comment_id}/attachments",
+             "eef-cna://reports/{vulnerability_report_id}/attachments"
+           ]
+
+    comment_uri = "eef-cna://comments/#{comment.id}/attachments"
+
+    assert %{"result" => %{"contents" => items}} = resource_read(conn, poc_token, comment_uri)
+
+    assert [
+             %{
+               "mimeType" => "image/png",
+               "blob" => png_blob,
+               "_meta" => %{"filename" => "a.png"}
+             },
+             %{
+               "mimeType" => "application/octet-stream",
+               "blob" => svg_blob,
+               "_meta" => %{"filename" => "b.svg"}
+             }
+           ] = Enum.sort_by(items, & &1["_meta"]["filename"])
+
+    assert Base.decode64!(png_blob) == png
+    assert Base.decode64!(svg_blob) == "<svg/>"
+
+    [attachment | _] = comment.attachments
+
+    for uri <- [comment_uri, "eef-cna://attachments/#{attachment.id}"] do
+      assert %{"error" => %{"message" => "Resource not found"}} =
+               resource_read(conn, supporter_token, uri)
+    end
   end
 
   test "a token without the mcp scope is rejected with insufficient_scope", %{conn: conn} do

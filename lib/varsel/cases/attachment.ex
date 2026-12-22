@@ -9,7 +9,8 @@ defmodule Varsel.Cases.Attachment do
   An attachment arrives with the comment or report it belongs to and never
   changes after that. Whoever may read that comment or report may read the
   attachment. The web serves its bytes only as a download, through
-  `VarselWeb.AttachmentController`. GraphQL and MCP hand them out in base64.
+  `VarselWeb.AttachmentController`. GraphQL hands them out in base64, MCP as
+  resources (`Varsel.Cases.Attachment.McpContents`).
   """
 
   use Ash.Resource,
@@ -19,6 +20,7 @@ defmodule Varsel.Cases.Attachment do
     data_layer: AshPostgres.DataLayer,
     extensions: [AshGraphql.Resource]
 
+  alias Varsel.Cases.Attachment.Actions.ReadFiles
   alias Varsel.Cases.Comment
   alias Varsel.Cases.VulnerabilityReport
 
@@ -115,7 +117,8 @@ defmodule Varsel.Cases.Attachment do
     end
   end
 
-  # `:attach` is reached only through a comment's or a report's create.
+  # `:attach` is reached only through a comment's or a report's create, the
+  # `:read_*` actions only as MCP resources.
   # credo:disable-for-next-line AshCredo.Check.Design.MissingCodeInterface
   actions do
     defaults [:read]
@@ -134,6 +137,30 @@ defmodule Varsel.Cases.Attachment do
       prepare build(sort: [inserted_at: :asc, id: :asc])
     end
 
+    action :read_file, {:array, :struct} do
+      description "One attached file, with its bytes."
+      constraints items: [instance_of: __MODULE__]
+      allow_nil? true
+      argument :id, :uuid, allow_nil?: false
+      run {ReadFiles, subject: :attachment}
+    end
+
+    action :read_comment_files, {:array, :struct} do
+      description "Every file attached to a comment, with their bytes."
+      constraints items: [instance_of: __MODULE__]
+      allow_nil? true
+      argument :comment_id, :uuid, allow_nil?: false
+      run {ReadFiles, subject: :comment}
+    end
+
+    action :read_report_files, {:array, :struct} do
+      description "Every file attached to a vulnerability report, with their bytes."
+      constraints items: [instance_of: __MODULE__]
+      allow_nil? true
+      argument :vulnerability_report_id, :uuid, allow_nil?: false
+      run {ReadFiles, subject: :report}
+    end
+
     create :attach do
       description "Internal: stores one file of a comment or report. Reached only through their creates."
       primary? true
@@ -148,15 +175,20 @@ defmodule Varsel.Cases.Attachment do
     end
 
     policy action_type(:read) do
-      authorize_if expr(comment.case.can_read(actor_id: ^actor(:id), actor_role: ^actor(:role)))
-      authorize_if expr(vulnerability_report.reporter_id == ^actor(:id))
+      authorize_if expr(comment.can_read(actor_id: ^actor(:id), actor_role: ^actor(:role)))
 
       authorize_if expr(
-                     exists(
-                       vulnerability_report.cases,
-                       can_read(actor_id: ^actor(:id), actor_role: ^actor(:role))
+                     vulnerability_report.can_read(
+                       actor_id: ^actor(:id),
+                       actor_role: ^actor(:role)
                      )
                    )
+    end
+
+    # The read actions these run as the caller decide which files they get.
+    policy action([:read_file, :read_comment_files, :read_report_files]) do
+      access_type :strict
+      authorize_if actor_present()
     end
 
     # The comment's or report's create decided who may write it.
@@ -229,6 +261,11 @@ defmodule Varsel.Cases.Attachment do
   calculations do
     calculate :content_base64, :string, Varsel.Cases.Attachment.Calculations.ContentBase64 do
       description "The file's bytes, base64-encoded."
+      public? true
+    end
+
+    calculate :mcp_uri, :string, expr("eef-cna://attachments/" <> type(id, :string)) do
+      description "The URI of the MCP resource that holds the file."
       public? true
     end
   end
