@@ -37,6 +37,7 @@ defmodule Varsel.Cases.CaseInvite do
   alias Varsel.Cases.CaseInvite.Strategy
   alias Varsel.Cases.CaseRole
   alias Varsel.Cases.Checks.WorksCase
+  alias Varsel.Cases.Validations.ActedByPoc
 
   postgres do
     table "case_invites"
@@ -99,6 +100,11 @@ defmodule Varsel.Cases.CaseInvite do
     defaults [:read]
 
     create :invite do
+      emit Varsel.Cases.Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Invites someone to a case by their provider handle, and queues their invite email."
       primary? true
       accept [:case_id, :strategy, :username, :note, :role]
@@ -128,6 +134,11 @@ defmodule Varsel.Cases.CaseInvite do
 
     destroy :withdraw do
       description "Withdraws an invite that has not been claimed."
+
+      emit Varsel.Cases.Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
     end
 
     update :send_email do

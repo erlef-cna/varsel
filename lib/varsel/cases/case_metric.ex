@@ -23,6 +23,7 @@ defmodule Varsel.Cases.CaseMetric do
   alias Varsel.Cases.Changes.ApplyProposedField
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   @general "GENERAL"
 
@@ -57,12 +58,22 @@ defmodule Varsel.Cases.CaseMetric do
     defaults [:read]
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Scores the case for one scenario."
       primary? true
       accept [:case_id | Proposable.fields(__MODULE__)]
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Edits a scenario score. Only allowed while the case is editable."
       primary? true
       accept Proposable.fields(__MODULE__)
@@ -70,6 +81,11 @@ defmodule Varsel.Cases.CaseMetric do
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Removes a scenario score."
       primary? true
       require_atomic? false

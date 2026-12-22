@@ -50,6 +50,7 @@ defmodule Varsel.Cases.PackageChannel do
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.RowOrder
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   graphql do
     type :case_package_channel
@@ -83,6 +84,11 @@ defmodule Varsel.Cases.PackageChannel do
     defaults [:read]
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       primary? true
       description "Adds a distribution channel to a logical product."
       accept [:case_id, :affected_package_id | Proposable.fields(__MODULE__)]
@@ -92,6 +98,11 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       primary? true
       description "Edits a channel. Only allowed while the case is editable."
       accept Proposable.fields(__MODULE__)
@@ -102,6 +113,11 @@ defmodule Varsel.Cases.PackageChannel do
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       primary? true
       description "Removes a channel from a logical product."
       require_atomic? false

@@ -131,5 +131,11 @@ defmodule Varsel.Cases.Signals do
       argument :user_id, :uuid, allow_nil?: false
       argument :actor_id, :uuid, description: "The user who granted the access, when a user did."
     end
+
+    signal :poc_acted do
+      description "A POC wrote to a case, commented, decided, invited or moved it through its lifecycle."
+      argument :case_id, :uuid, allow_nil?: false
+      argument :user_id, :uuid, allow_nil?: false, description: "The POC who acted."
+    end
   end
 end

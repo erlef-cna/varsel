@@ -44,6 +44,7 @@ defmodule Varsel.Cases.AffectedPackage do
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.RowOrder
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   # Long enough to fold a run of edits, such as an accepted proposal batch,
   # into one derivation. The trigger job stays unique while it waits.
@@ -134,6 +135,11 @@ defmodule Varsel.Cases.AffectedPackage do
     defaults [:read]
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Adds a logical product to a case. A `repo_url` additionally gets the
       repository its own distribution channel (pkg:github/... or pkg:generic),
@@ -146,6 +152,11 @@ defmodule Varsel.Cases.AffectedPackage do
     end
 
     create :add_otp do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Adds Erlang/OTP as an affected product: prefills vendor/product/repo/CPE
       as the published records spell them, creates one pkg:otp/<application>
@@ -178,6 +189,11 @@ defmodule Varsel.Cases.AffectedPackage do
     end
 
     create :add_elixir do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Adds Elixir as an affected product: prefills vendor/product/repo as the
       published records spell them, creates one pkg:otp/<application> channel
@@ -208,6 +224,11 @@ defmodule Varsel.Cases.AffectedPackage do
     end
 
     create :add_gleam do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Adds Gleam as an affected product: prefills vendor/product/repo/CPE as
       the published records spell them, creates the pkg:software-id/gleam.run/gleam
@@ -232,6 +253,11 @@ defmodule Varsel.Cases.AffectedPackage do
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Edits a logical product. Only allowed while the case is editable."
       primary? true
       accept Proposable.fields(__MODULE__)
@@ -239,6 +265,11 @@ defmodule Varsel.Cases.AffectedPackage do
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Removes a logical product (with all its channels and version events) from a case."
       primary? true
       require_atomic? false

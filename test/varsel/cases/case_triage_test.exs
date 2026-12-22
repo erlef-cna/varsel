@@ -543,7 +543,7 @@ defmodule Varsel.Cases.CaseTriageTest do
       assert [_report] = split.vulnerability_reports
 
       assert MapSet.new(split.assignments, & &1.user_id) ==
-               MapSet.new([reporter.id, supporter.id])
+               MapSet.new([reporter.id, supporter.id, poc.id])
     end
 
     test "a supporter does not split a case they only read through a list", %{poc: poc} do

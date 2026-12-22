@@ -20,6 +20,7 @@ defmodule Varsel.Cases.CaseWeakness do
     notifiers: [Ash.Notifier.PubSub]
 
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   graphql do
     type :case_weakness
@@ -53,12 +54,22 @@ defmodule Varsel.Cases.CaseWeakness do
     defaults [:read]
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Classifies the case with a CWE."
       primary? true
       accept [:case_id, :cwe_id]
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Removes a CWE classification."
       primary? true
       require_atomic? false

@@ -44,6 +44,7 @@ defmodule Varsel.Cases.Comment do
   alias Varsel.Cases.Comment.Changes.EmitMentions
   alias Varsel.Cases.Comment.Changes.ResolveGitHubAuthor
   alias Varsel.Cases.Comment.Source
+  alias Varsel.Cases.Validations.ActedByPoc
 
   graphql do
     type :case_comment
@@ -93,6 +94,11 @@ defmodule Varsel.Cases.Comment do
     end
 
     create :post do
+      emit Varsel.Cases.Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description """
       Posts a comment on a case, optionally referencing one of its proposals.
 

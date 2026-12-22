@@ -28,6 +28,7 @@ defmodule Varsel.Cases.CaseReference do
   alias Varsel.Cases.Changes.ApplyProposedField
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   # CVE 5.2 reference-tag vocabulary (tags/reference-tags.json), plus x_ custom tags.
   @reference_tags ~w(
@@ -72,12 +73,22 @@ defmodule Varsel.Cases.CaseReference do
     defaults [:read]
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Adds a reference to a case."
       primary? true
       accept [:case_id | Proposable.fields(__MODULE__)]
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Edits a reference. Only allowed while the case is editable."
       primary? true
       accept Proposable.fields(__MODULE__)
@@ -85,6 +96,11 @@ defmodule Varsel.Cases.CaseReference do
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Removes a reference from a case."
       primary? true
       require_atomic? false

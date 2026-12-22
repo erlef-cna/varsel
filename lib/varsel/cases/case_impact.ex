@@ -23,6 +23,7 @@ defmodule Varsel.Cases.CaseImpact do
   alias Varsel.Cases.Changes.ApplyProposedField
   alias Varsel.Cases.Proposable
   alias Varsel.Cases.Signals
+  alias Varsel.Cases.Validations.ActedByPoc
 
   graphql do
     type :case_impact
@@ -56,12 +57,22 @@ defmodule Varsel.Cases.CaseImpact do
     defaults [:read]
 
     create :add do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Classifies the case with a CAPEC attack pattern."
       primary? true
       accept [:case_id | Proposable.fields(__MODULE__)]
     end
 
     update :edit do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Edits a CAPEC classification. Only allowed while the case is editable."
       primary? true
       accept Proposable.fields(__MODULE__)
@@ -69,6 +80,11 @@ defmodule Varsel.Cases.CaseImpact do
     end
 
     destroy :remove do
+      emit Signals, :poc_acted,
+        fields: [:case_id],
+        values: [user_id: actor(:id)],
+        where: [ActedByPoc]
+
       description "Removes a CAPEC classification."
       primary? true
       require_atomic? false
