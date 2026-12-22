@@ -29,6 +29,7 @@ defmodule VarselWeb.CaseCommentsLive do
   import VarselWeb.CaseComponents, only: [attachment_input: 1, case_header: 1, comment_card: 1]
 
   alias Varsel.Accounts
+  alias Varsel.Cases
   alias Varsel.Cases.Attachment
   alias Varsel.Cases.Comment
   alias VarselWeb.CaseLifecycle
@@ -71,6 +72,7 @@ defmodule VarselWeb.CaseCommentsLive do
       can_comment: can_comment?(case_record, socket.assigns.current_user),
       mentionable: mentionable(case_record, socket.assigns.current_user)
     )
+    |> assign_limits()
     |> assign_new(:form, fn -> comment_form(socket.assigns.current_user) end)
   end
 
@@ -87,6 +89,14 @@ defmodule VarselWeb.CaseCommentsLive do
     |> Enum.uniq_by(& &1.id)
     |> Enum.map(&%{id: &1.id, name: &1.display_name})
     |> Enum.sort_by(&String.downcase(&1.name))
+  end
+
+  defp assign_limits(socket) do
+    assign(
+      socket,
+      :limits_reached,
+      Cases.case_comment_limits_reached!(actor: socket.assigns.current_user)
+    )
   end
 
   defp comment_form(actor) do
@@ -114,7 +124,7 @@ defmodule VarselWeb.CaseCommentsLive do
          |> assign(:form, comment_form(socket.assigns.current_user))}
 
       {:error, form} ->
-        {:noreply, assign(socket, :form, form)}
+        {:noreply, socket |> assign(:form, form) |> assign_limits()}
     end
   end
 
@@ -175,7 +185,15 @@ defmodule VarselWeb.CaseCommentsLive do
 
         <.panel :if={@can_comment}>
           <:title>Add a comment</:title>
+          <p
+            :if={@limits_reached.comments}
+            id="case-comment-limited"
+            class="text-sm text-[var(--warning-ink)]"
+          >
+            You have posted as many comments as you can for now. Try again later.
+          </p>
           <.form
+            :if={!@limits_reached.comments}
             for={@form}
             id="case-comment-form"
             phx-change="validate_comment"
@@ -193,9 +211,18 @@ defmodule VarselWeb.CaseCommentsLive do
               viewer_id={@current_user.id}
             />
             <.attachment_input
+              :if={!@limits_reached.attachments}
               upload={@uploads.attachments}
               errors={translate_errors(@form.errors, :attachments)}
             />
+            <p
+              :if={@limits_reached.attachments}
+              id="case-comment-attachments-limited"
+              class="text-sm text-[var(--warning-ink)] mb-2"
+            >
+              You have attached files to as many comments as you can for now.
+              You can still post text. Try again later to attach files.
+            </p>
             <.input
               :if={cross_postable?(@case_record)}
               field={@form[:cross_post]}
@@ -205,6 +232,13 @@ defmodule VarselWeb.CaseCommentsLive do
                 Also post this comment on the linked GitHub advisory. Attached files stay here.
               </:label>
             </.input>
+            <p
+              :for={message <- translate_errors(@form.errors, :base)}
+              id="case-comment-form-error"
+              class="text-sm text-[var(--error-ink)] mb-2"
+            >
+              {message}
+            </p>
             <button type="submit" class="btn btn-eef btn-sm" phx-disable-with="Posting…">
               Comment
             </button>

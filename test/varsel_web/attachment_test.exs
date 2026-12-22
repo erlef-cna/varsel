@@ -86,7 +86,73 @@ defmodule VarselWeb.AttachmentTest do
       assert ["a.txt", "b.txt"] = attachments |> Enum.map(& &1.filename) |> Enum.sort()
       assert has_element?(lv, "button", "Download all")
     end
+
+    test "offers no file input to a user without a role whose attachment limit is used up", %{
+      conn: conn
+    } do
+      {reporter, case_record} = reported_case()
+      use_up("case_comment:attachments:user:#{reporter.id}", to_timeout(hour: 1), 10)
+
+      {:ok, lv, _html} = conn |> log_in(reporter) |> live(~p"/cases/#{case_record.id}/comments")
+
+      refute has_element?(lv, "#case-comment-form input[type=file]")
+      assert has_element?(lv, "#case-comment-attachments-limited")
+
+      lv |> form("#case-comment-form", %{"form" => %{"body" => "Text only."}}) |> render_submit()
+
+      assert [%{body: "Text only."}] = Cases.list_case_comments!(case_record.id, actor: reporter)
+      assert has_element?(lv, "[id^=comment-]", "Text only.")
+    end
+
+    test "says so when the attachment limit runs out while the form is open", %{conn: conn} do
+      {reporter, case_record} = reported_case()
+      {:ok, lv, _html} = conn |> log_in(reporter) |> live(~p"/cases/#{case_record.id}/comments")
+
+      lv
+      |> file_input("#case-comment-form", :attachments, [
+        %{name: "a.txt", content: "first", type: "text/plain"}
+      ])
+      |> render_upload("a.txt")
+
+      use_up("case_comment:attachments:user:#{reporter.id}", to_timeout(hour: 1), 10)
+      lv |> form("#case-comment-form", %{"form" => %{"body" => "A log."}}) |> render_submit()
+
+      assert has_element?(lv, "#case-comment-form-error", "Limit of 10 per 1h reached")
+      assert has_element?(lv, "#case-comment-attachments-limited")
+    end
+
+    test "offers no comment form to a user without a role whose comment limit is used up", %{
+      conn: conn
+    } do
+      {reporter, case_record} = reported_case()
+      use_up("case_comment:post:user:#{reporter.id}", to_timeout(minute: 15), 15)
+
+      {:ok, lv, _html} = conn |> log_in(reporter) |> live(~p"/cases/#{case_record.id}/comments")
+
+      assert has_element?(lv, "#case-comment-limited")
+      refute has_element?(lv, "#case-comment-form")
+    end
   end
+
+  defp reported_case do
+    register_user("attachment_limit_bootstrap_poc", :poc)
+    reporter = register_user("attachment_limit_reporter")
+
+    case_record =
+      Cases.submit_vulnerability_report!(
+        %{
+          report_json: %{"report" => "Bad."},
+          summary: "a bug",
+          confirms_criteria: true,
+          confirms_in_scope: true
+        },
+        actor: reporter
+      )
+
+    {reporter, case_record}
+  end
+
+  defp use_up(key, per, limit), do: Varsel.Hammer.hit(key, per, limit, limit)
 
   describe "the case page" do
     test "links from a comment in the rail to its files on the Comments tab", %{conn: conn} do
