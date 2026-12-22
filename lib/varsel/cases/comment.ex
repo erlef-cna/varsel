@@ -106,8 +106,8 @@ defmodule Varsel.Cases.Comment do
       advisory. GitHub refusing it refuses the whole post, so the case never
       shows a comment the advisory does not hold. Attached files stay here.
 
-      Users without a role may post 15 comments per 15 minutes, and 1 of them
-      with attachments.
+      Users without a role may post 15 comments per 15 minutes, and 10
+      comments with attachments per hour.
       """
 
       primary? true
@@ -143,6 +143,21 @@ defmodule Varsel.Cases.Comment do
         description: "When the comment mentions anyone."
 
       change EmitMentions
+    end
+
+    action :limits_reached, :map do
+      description """
+      Which of the caller's `:post` rate limits are used up: `comments` for
+      any comment, `attachments` for a comment with attachments. Asking
+      counts against neither.
+      """
+
+      constraints fields: [
+                    comments: [type: :boolean, allow_nil?: false],
+                    attachments: [type: :boolean, allow_nil?: false]
+                  ]
+
+      run Varsel.Cases.Comment.Actions.LimitsReached
     end
 
     create :post_triage_recommendation do
@@ -237,7 +252,7 @@ defmodule Varsel.Cases.Comment do
 
     # A create has no row to filter, so the case is asked through `exists`, and
     # a missing actor is refused up front.
-    policy action([:post, :post_triage_recommendation]) do
+    policy action([:post, :post_triage_recommendation, :limits_reached]) do
       access_type :strict
       authorize_if actor_present()
     end

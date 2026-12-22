@@ -706,6 +706,7 @@ defmodule Varsel.Cases do
       define :list_case_comments_all, action: :read
       define :get_case_comment, action: :read, get_by: [:id]
       define :post_case_comment, action: :post
+      define :case_comment_limits_reached, action: :limits_reached
       define :post_case_triage_recommendation, action: :post_triage_recommendation
       define :list_case_comments, action: :list_for_case, args: [:case_id]
       define :sync_case_comment_from_github, action: :sync_from_github

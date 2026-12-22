@@ -209,7 +209,7 @@ defmodule Varsel.Cases.AttachmentTest do
       %{reporter: reporter, reported: case_record}
     end
 
-    test "allow one comment with attachments per 15 minutes", %{
+    test "allow 10 comments with attachments per hour", %{
       reporter: reporter,
       reported: case_record
     } do
@@ -220,7 +220,7 @@ defmodule Varsel.Cases.AttachmentTest do
         )
       end
 
-      assert {:ok, _comment} = post.()
+      for _n <- 1..10, do: assert({:ok, _comment} = post.())
       assert {:error, %Forbidden{errors: [%AshRateLimiter.LimitExceeded{}]}} = post.()
 
       assert {:ok, _comment} =
@@ -234,6 +234,40 @@ defmodule Varsel.Cases.AttachmentTest do
 
       for _n <- 1..15, do: assert({:ok, _comment} = post.())
       assert {:error, %Forbidden{errors: [%AshRateLimiter.LimitExceeded{}]}} = post.()
+    end
+
+    test "are reported as reached once used up, without counting the question", %{
+      reporter: reporter,
+      reported: case_record
+    } do
+      for _n <- 1..20 do
+        assert %{comments: false, attachments: false} =
+                 Cases.case_comment_limits_reached!(actor: reporter)
+      end
+
+      for _n <- 1..10 do
+        Cases.post_case_comment!(
+          %{case_id: case_record.id, body: "More.", attachments: [upload("a.txt", "a")]},
+          actor: reporter
+        )
+      end
+
+      assert %{comments: false, attachments: true} =
+               Cases.case_comment_limits_reached!(actor: reporter)
+
+      for _n <- 1..5 do
+        Cases.post_case_comment!(%{case_id: case_record.id, body: "Text."}, actor: reporter)
+      end
+
+      assert %{comments: true, attachments: true} =
+               Cases.case_comment_limits_reached!(actor: reporter)
+    end
+
+    test "are never reached for a POC, and refuse an anonymous question", %{poc: poc} do
+      assert %{comments: false, attachments: false} =
+               Cases.case_comment_limits_reached!(actor: poc)
+
+      assert {:error, %Forbidden{}} = Cases.case_comment_limits_reached(actor: nil)
     end
 
     test "do not apply to a POC", %{poc: poc, case: case_record} do

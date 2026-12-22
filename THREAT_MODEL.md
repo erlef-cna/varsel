@@ -1281,7 +1281,7 @@ not on its exact number.
 | Orphaned Oban jobs | `Lifeline` rescue at 30 min |
 | `report_json` | 256 KiB, configurable |
 | Report and advisory submissions, role-less user | 25 per 24 h, together |
-| Comments, role-less user | 15 per 15 min, of which 1 with files |
+| Comments, role-less user | 15 per 15 min, and 10 with files per hour |
 | Attached file | 1 MiB each, 8 MiB per comment or report, 10 files per action |
 | Multipart body on `/gql` | 10 MB |
 | `cve_json` given to a validation action | 1 MiB |
