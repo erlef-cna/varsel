@@ -21,11 +21,7 @@ defmodule Varsel.Cases.Case.Changes.RateLimitReports do
     case context.actor do
       %User{role: nil, id: user_id} ->
         {module, opts} =
-          AshRateLimiter.BuiltinChanges.rate_limit(
-            limit: @limit,
-            per: @per,
-            key: "vulnerability_report:submit:user:#{user_id}"
-          )
+          AshRateLimiter.BuiltinChanges.rate_limit(limit: @limit, per: @per, key: key(user_id))
 
         module.change(changeset, opts, context)
 
@@ -33,4 +29,14 @@ defmodule Varsel.Cases.Case.Changes.RateLimitReports do
         changeset
     end
   end
+
+  @doc """
+  Whether `actor` has used up the allowance in the current window. Asking
+  counts no hit.
+  """
+  @spec reached?(User.t() | nil) :: boolean()
+  def reached?(%User{role: nil, id: user_id}), do: Varsel.Hammer.get(key(user_id), @per) >= @limit
+  def reached?(_actor), do: false
+
+  defp key(user_id), do: "vulnerability_report:submit:user:#{user_id}"
 end
