@@ -16,6 +16,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  MIX_OS_DEPS_COMPILE_PARTITION_COUNT: 2
+
 jobs:
   format:
     name: Formatter
